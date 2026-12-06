@@ -1,0 +1,113 @@
+import { Image, getCapabilities, deleteKittyImage, type CellDimensions, type Component } from "@earendil-works/pi-tui";
+import type { FigurePng } from "./figure-raster.ts";
+import { isGraphicsProtocolLine } from "./figure-bridge.ts";
+import { sanitizeStatus } from "../shared/text.ts";
+import { figureBodySize, figureViewport } from "../shared/figure-sizing.mjs";
+
+export interface ChartSize {
+	readonly contentWidth: number;
+	readonly maxWidthCells: number;
+	readonly maxHeightCells: number;
+	readonly widthPx: number;
+	readonly heightPx: number;
+	readonly rasterWidthPx: number;
+	readonly rasterHeightPx: number;
+	readonly canvasWidthPx: number;
+	readonly canvasHeightPx: number;
+	readonly previewScale: number;
+	readonly mode: "readable" | "overview";
+	readonly cells: CellDimensions;
+	readonly textEmPx?: number;
+}
+
+export interface ChartSizeInput {
+	columns: number;
+	cells: CellDimensions;
+	natural: { width: number; height: number; textEmPx?: number };
+}
+
+export function chartSize({ columns, cells, natural }: ChartSizeInput): ChartSize | undefined {
+	return figureBodySize({ viewport: figureViewport({ columns, cells }), natural });
+}
+
+export class ChartImage implements Component {
+	private image: Image | undefined;
+	private lines: string[] = [];
+	private hiddenLines: string[] = [];
+	private layoutWidth: number | undefined;
+	private layoutProtocol: ReturnType<typeof getCapabilities>["images"] | undefined;
+	private hidden = false;
+	readonly size: ChartSize;
+	private readonly pad: number;
+	private readonly write: (data: string) => void;
+	constructor(size: ChartSize, pad: number, write: (data: string) => void) {
+		this.size = size; this.pad = pad; this.write = write;
+	}
+
+	async prepare(png: FigurePng, alt: string): Promise<boolean> {
+		alt = sanitizeStatus(alt);
+		this.dispose();
+		if (!getCapabilities().images) return false;
+		this.image = new Image(png.data, "image/png", { fallbackColor: text => text }, {
+			maxWidthCells: this.size.maxWidthCells, maxHeightCells: this.size.maxHeightCells, filename: alt,
+		}, { widthPx: png.widthPx, heightPx: png.heightPx });
+		try { return this.layout(this.size.contentWidth); }
+		catch { this.dispose(); return false; }
+	}
+
+	private tryWrite(data: string): void {
+		try { this.write(data); }
+		catch { return; }
+	}
+
+	setHidden(hidden: boolean): void {
+		if (hidden === this.hidden) return;
+		this.hidden = hidden;
+		const id = this.image?.getImageId();
+		if (hidden && id !== undefined) {
+			this.tryWrite(`\x1b_Ga=d,d=i,i=${id},q=2\x1b\\`);
+		}
+	}
+
+	get imageId(): number | undefined {
+		return this.image?.getImageId();
+	}
+
+	private layout(width: number): boolean {
+		if (!this.image || !Number.isFinite(width) || width < 1) return false;
+		const protocol = getCapabilities().images;
+		if (width === this.layoutWidth && protocol === this.layoutProtocol && this.lines.length) return true;
+		if (protocol !== this.layoutProtocol) this.image.invalidate();
+		const lines = this.image.render(width);
+		if (!lines.some(isGraphicsProtocolLine)) { this.dispose(); return false; }
+		this.lines = lines.map(line => isGraphicsProtocolLine(line) ? " ".repeat(this.pad) + line : line);
+		this.hiddenLines = this.lines.map(() => "\x1b[0m");
+		this.layoutWidth = width;
+		this.layoutProtocol = protocol;
+		return true;
+	}
+
+	render(width: number): string[] {
+		if (!getCapabilities().images) return [];
+		try {
+			if (!this.layout(width)) return [];
+			return this.hidden ? this.hiddenLines : this.lines;
+		} catch { this.dispose(); return []; }
+	}
+	invalidate(): void {
+		this.image?.invalidate();
+		this.layoutWidth = undefined;
+		this.layoutProtocol = undefined;
+		this.lines = []; this.hiddenLines = [];
+	}
+	dispose(): void {
+		const id = this.image?.getImageId();
+		if (id !== undefined) this.tryWrite(deleteKittyImage(id));
+		this.image = undefined;
+		this.layoutWidth = undefined;
+		this.layoutProtocol = undefined;
+		this.lines = [];
+		this.hiddenLines = [];
+		this.hidden = false;
+	}
+}
