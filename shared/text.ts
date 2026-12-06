@@ -1,11 +1,3 @@
-/**
- * 部分实现改编自 pi-open-tui 0.3.10（MIT）；上游与许可见 third-party/README.md。
- * Terminal text: display width, padding, wrapping, path shortening and sanitization.
- *
- * Tool output and extension status text are data, not terminal instructions, so the
- * sanitizers here preserve only printable text plus the line breaks and tabs that
- * the renderers understand.
- */
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";

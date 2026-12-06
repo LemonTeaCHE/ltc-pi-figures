@@ -82,7 +82,7 @@ export function figureBodySize({ viewport, natural }) {
 		maxWidthCells: canvas.maxWidthCells, maxHeightCells: canvas.maxHeightCells,
 		widthPx, heightPx, rasterWidthPx, rasterHeightPx,
 		canvasWidthPx: canvas.widthPx, canvasHeightPx: canvas.heightPx,
-		previewScale, mode: /** @type {"overview" | "readable"} */ (previewScale < 1 ? "overview" : "readable"),
+		previewScale, mode: (previewScale < 1 ? "overview" : "readable"),
 		textEmPx: font === undefined ? undefined : font * rasterWidthPx / natural.width,
 	};
 }
