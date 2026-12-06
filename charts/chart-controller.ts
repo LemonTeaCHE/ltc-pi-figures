@@ -14,7 +14,6 @@ import { figureFrame } from "../shared/figure-rules.mjs";
 import { UNTITLED_FIGURE } from "../shared/figure-presentation.mjs";
 import { FigureRasterizer, type FigureLayout, type PreparedSvg } from "./figure-raster.ts";
 import { chartPalette, type ChartPalette } from "./chart-theme.ts";
-import { parseFigure } from "../figures/schema.ts";
 import { sanitizeSvg } from "./svg-sanitizer.ts";
 import { chartSize } from "./chart-image.ts";
 import { FigureResources, type FigureImageSlot, type FigureRecord } from "./figure-resources.ts";
@@ -164,7 +163,10 @@ export function createChartController(options: Options): ChartController {
 			dispose: (preserve = false) => { preserveImages = preserve; bridge.dispose(); },
 		};
 		const bridge = observeMarkdown(native, {
-			codeLanguages: () => options.config().mermaid.enabled ? ["mermaid"] : [],
+			codeLanguages: () => [
+				...(options.config().mermaid.enabled ? ["mermaid"] : []),
+				...(options.config().svg.enabled ? ["svg", "image/svg+xml"] : []),
+			],
 			dispose() { state.revision++; if (!preserveImages) images.clear(record); },
 			invalidate() { changed(state); },
 			source(text) { if (text !== record.source) { record.source = text; changed(state); } },
@@ -241,20 +243,23 @@ export function createChartController(options: Options): ChartController {
 	};
 
 	interface FigureCandidate {
-		kind: "figure" | "mermaid";
+		kind: "mermaid" | "svg";
 		tokenKey: string;
 		source: string;
 		raw: string;
 	}
 
+	const looksLikeSvg = (source: string): boolean =>
+		/^(?:\uFEFF)?\s*(?:<!--[\s\S]*?-->\s*)*(?:<\?xml\b[\s\S]*?\?>\s*)*(?:<!DOCTYPE\b[^>]*>\s*)*(?:<!--[\s\S]*?-->\s*)*<svg(?:\s|>|\/)/i.test(source);
+
 	const getFigureCandidate = (token: MarkdownToken): FigureCandidate | undefined => {
 		if (token.type !== "code") return undefined;
 		const lang = fenceLanguage(token), cfg = options.config();
-		let kind: FigureCandidate["kind"] | undefined;
-		if (lang === "tui-figure" && cfg.figures.enabled) kind = "figure";
-		else if (lang === "mermaid" && cfg.mermaid.enabled) kind = "mermaid";
-		if (!kind) return undefined;
 		const source = token.text ?? "";
+		let kind: FigureCandidate["kind"] | undefined;
+		if (lang === "mermaid" && cfg.mermaid.enabled) kind = "mermaid";
+		else if (cfg.svg.enabled && (lang === "svg" || lang === "image/svg+xml" || ((lang === "xml" || lang === "html" || lang === "") && looksLikeSvg(source)))) kind = "svg";
+		if (!kind) return undefined;
 		const raw = token.raw ?? source;
 		return {
 			kind,
@@ -281,7 +286,7 @@ export function createChartController(options: Options): ChartController {
 				const environment = JSON.stringify([record.geometry, palette, record.native.paddingX]);
 				const streaming = state.owner.isStreaming === true;
 				let candidates = candidatesOf(record.rootTokens);
-				if (!candidates.length && /tui-figure|mermaid/m.test(record.source)) {
+				if (!candidates.length && /mermaid|<svg/im.test(record.source)) {
 					const Marked = await loadParser();
 					if (!valid()) return;
 					if (Marked) candidates = candidatesOf(new Marked().lexer(record.source));
@@ -299,26 +304,20 @@ export function createChartController(options: Options): ChartController {
 						if (candidate.kind === "mermaid" && !streaming && valid()) await prepareMermaidText(candidate.source, record.width, options.theme(), signal);
 					};
 					try {
-						const parsed = candidate.kind === "figure" ? parseFigure(candidate.source) : undefined;
-						if (parsed?.success === false) { record.errors.set(id, parsed.error); continue; }
+						if (streaming) continue;
 						if (!getCapabilities().images) { await fallback(); continue; }
 						const cells = getCellDimensions(), viewport = figureViewport({ columns: record.width, cells });
 						if (!viewport) continue;
 						const em = figureEmPx(cells.heightPx);
 						let presented: PreparedSvg | null;
-						let title: string = candidate.kind === "mermaid" ? "Mermaid" : "Figure";
+						let title: string = candidate.kind === "mermaid" ? "Mermaid" : "SVG";
 						let description = title;
 						let layout: FigureLayout;
 						let failure: string;
-						if (candidate.kind === "figure") {
-							if (!parsed?.success) continue;
-							layout = { kind: "figure", document: parsed.document, options: {
-								width: viewport.widthPx, cellWidth: cells.widthPx, cellHeight: cells.heightPx, palette,
-							} };
-							failure = "Figure could not be laid out within the process limits.";
-							title = parsed.document.title; description = parsed.document.description ?? title;
+						if (candidate.kind === "svg") {
+							layout = { kind: "svg", input: { source: candidate.source, em, palette } };
+							failure = "SVG could not be styled within the process limits.";
 						} else {
-							if (streaming) continue;
 							layout = { kind: "diagram", input: { kind: candidate.kind, source: candidate.source,
 								width: Math.max(1, viewport.widthPx - figureFrame(em).padding * 2), em, palette } };
 							failure = "Diagram could not be rendered within the process limits.";
@@ -328,7 +327,8 @@ export function createChartController(options: Options): ChartController {
 						if (!composed?.prepared) throw new Error(composed?.failure === "presentation"
 							? "Figure presentation could not be prepared within the process limits." : failure);
 						presented = composed.prepared;
-						if (candidate.kind !== "figure") { if (presented.title !== UNTITLED_FIGURE) title = presented.title; description = title; }
+						if (presented.title !== UNTITLED_FIGURE) title = presented.title;
+						description = title;
 						if (!valid()) return;
 						if (!presented) throw new Error("Figure presentation could not be prepared within the process limits.");
 						const svg = sanitizeSvg(presented.svg);
@@ -339,7 +339,7 @@ export function createChartController(options: Options): ChartController {
 							preparation, key: hash(JSON.stringify(["figure", svg, size.rasterWidthPx, size.rasterHeightPx])),
 							svg, size, padding: record.native.paddingX, alt: description,
 							asset: { id: `${id}:${state.order}:${record.id}`, kind: "figure", title: sanitizeStatus(title), source: candidate.source,
-								sourceMime: { figure: "application/json", mermaid: "text/vnd.mermaid" }[candidate.kind], textEmPx: size.textEmPx },
+								sourceMime: { mermaid: "text/vnd.mermaid", svg: "image/svg+xml" }[candidate.kind], textEmPx: size.textEmPx },
 						}, valid, signal);
 						if (mounted) retained.figure.add(id); else await fallback();
 					} catch (error) {
@@ -362,7 +362,7 @@ export function createChartController(options: Options): ChartController {
 		const theme = options.theme();
 		if (!theme) return;
 		const cfg = options.config();
-		if (!cfg.figures.enabled && !cfg.mermaid.enabled) return;
+		if (!cfg.mermaid.enabled && !cfg.svg.enabled) return;
 		const palette = chartPalette(theme);
 		await prepareFigures(state, palette, valid, controller.signal);
 		if (!valid()) return;
@@ -405,8 +405,8 @@ export function createChartController(options: Options): ChartController {
 	const controller: ChartController = {
 		normalize(owner, enabled) {
 			const cfg = options.config();
-			const anyOn = cfg.figures.enabled || cfg.mermaid.enabled;
-			if (!active || !enabled || !anyOn || owner.lastMessage?.role !== "assistant" || (owner.isStreaming === true && !cfg.figures.enabled)) return release(owner);
+			const anyOn = cfg.mermaid.enabled || cfg.svg.enabled;
+			if (!active || !enabled || !anyOn || owner.lastMessage?.role !== "assistant" || owner.isStreaming === true) return release(owner);
 			const children = owner.contentContainer?.children;
 			if (!Array.isArray(children)) return release(owner);
 			const natives = markdownViews(children);
@@ -441,7 +441,7 @@ export function createChartController(options: Options): ChartController {
 		},
 		apply(enabled) {
 			const cfg = options.config();
-			const next = JSON.stringify([cfg.mermaid.enabled, cfg.figures.enabled]);
+			const next = JSON.stringify([cfg.mermaid.enabled, cfg.svg.enabled]);
 			if (!enabled) return controller.shutdown();
 			if (!active || next !== signature) reset();
 			signature = next;

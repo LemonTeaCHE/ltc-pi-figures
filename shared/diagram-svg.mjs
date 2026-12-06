@@ -34,6 +34,25 @@ function sharpenEdgeBends(svg) {
 			(_bend, cx, cy, x, y) => `L${cx},${cy} L${x},${y}`) + close);
 }
 
+export function prepareSvg(input) {
+	const { source, em, palette } = input;
+	if (typeof source !== "string" || !source.trim() || Buffer.byteLength(source) > 256 * 1024
+		|| !(Number.isFinite(em) && em > 0)) throw new Error("Invalid SVG input.");
+	const key = hash(JSON.stringify(["svg", source, em, palette]));
+	const cached = touch(drawings, key);
+	if (cached) return cached.value;
+	const value = terminalSvg(source, palette);
+	const bytes = Buffer.byteLength(value.svg) * 2 + 512;
+	if (bytes <= 4 * 1024 * 1024) {
+		while (drawings.size && (drawings.size >= 64 || drawingBytes + bytes > 4 * 1024 * 1024)) {
+			const oldest = drawings.keys().next().value;
+			drawingBytes -= drawings.get(oldest).bytes; drawings.delete(oldest);
+		}
+		drawings.set(key, { value, bytes }); drawingBytes += bytes;
+	}
+	return value;
+}
+
 export function prepareDiagram(input) {
 	const { kind, source, width, em, palette } = input;
 	if (kind !== "mermaid" || typeof source !== "string" || Buffer.byteLength(source) > 256 * 1024

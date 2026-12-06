@@ -1,5 +1,4 @@
 import { openSync } from "fontkit";
-import LineBreaker from "linebreak";
 import { fontFiles } from "./figure-font-files.mjs";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -46,34 +45,5 @@ export function figureText(em, style = 0) {
 		cache.set(value, result);
 		return result;
 	};
-	const measure = value => shape(value).width;
-	const fits = (value, width) => measure(value) <= width + 0.001;
-	const wrap = (value, width) => value.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n").flatMap(line => {
-		if (fits(line, width)) return [line];
-		const output = [];
-		const breaker = new LineBreaker(line);
-		let start = 0, current = "", next;
-		while ((next = breaker.nextBreak())) {
-			const part = line.slice(start, next.position);
-			start = next.position;
-			if (fits(current + part, width)) { current += part; continue; }
-			if (current) { output.push(current); current = ""; }
-			for (const { segment } of graphemes.segment(part)) {
-				if (current && !fits(current + segment, width)) { output.push(current); current = ""; }
-				current += segment;
-			}
-		}
-		if (current) output.push(current);
-		return output;
-	});
-	const minimum = value => Math.max(0, ...value.replace(/\r\n?/g, "\n").split("\n").map(line => {
-		const breaker = new LineBreaker(line);
-		let start = 0, width = 0, next;
-		while ((next = breaker.nextBreak())) {
-			width = Math.max(width, measure(line.slice(start, next.position).trim()));
-			start = next.position;
-		}
-		return width;
-	}));
-	return { measure, minimum, wrap, runs: value => shape(value).runs };
+	return { measure: value => shape(value).width, runs: value => shape(value).runs };
 }

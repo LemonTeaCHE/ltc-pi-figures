@@ -5,7 +5,7 @@ export type { Language } from "./shared/labels.ts";
 export const DEFAULT_CONFIG = {
 	enabled: true,
 	language: "zh" as Language,
-	figures: { enabled: true },
+	svg: { enabled: true },
 	mermaid: { enabled: true },
 };
 
@@ -29,12 +29,12 @@ function object(value: unknown): Record<string, unknown> {
 
 export function normalizeConfig(raw: unknown): Config {
 	const input = object(raw);
-	const figures = object(input.figures);
+	const svg = object(input.svg);
 	const mermaid = object(input.mermaid);
 	return {
 		enabled: bool(input.enabled, DEFAULT_CONFIG.enabled),
 		language: pick(input.language, ["zh", "en"], DEFAULT_CONFIG.language),
-		figures: { enabled: bool(figures.enabled, DEFAULT_CONFIG.figures.enabled) },
+		svg: { enabled: bool(svg.enabled, DEFAULT_CONFIG.svg.enabled) },
 		mermaid: { enabled: bool(mermaid.enabled, DEFAULT_CONFIG.mermaid.enabled) },
 	};
 }

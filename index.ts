@@ -1,7 +1,5 @@
-import { defineTool, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
-import { FIGURE_SCHEMA } from "./figures/schema.ts";
 import { normalizeConfig, type Config } from "./config.ts";
 import { loadConfig, saveConfig } from "./config-file.ts";
 import { registerLtcFiguresCommands } from "./commands.ts";
@@ -12,24 +10,7 @@ import { tr } from "./shared/labels.ts";
 
 const PROBE_WIDGET_KEY = "ltc-figures-probe";
 
-export function registerFigureSchemaTool(pi: ExtensionAPI): void {
-	pi.registerTool(defineTool({
-		name: "tui_figure_schema",
-		label: "JSON chart schema",
-		description: "Get the JSON Schema for generating charts, diagrams and composed views in tui-figure code blocks. Describe content, data, relationships and grouping with the schema's components; the plugin handles layout, typography and theme colors. Output the complete JSON in a top-level tui-figure code block, with a brief explanation of the result.",
-		parameters: Type.Object({}, { additionalProperties: false }),
-		annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-		async execute() {
-			return {
-				content: [{ type: "text", text: JSON.stringify(FIGURE_SCHEMA, null, 2) }],
-				details: undefined,
-			};
-		},
-	}));
-}
-
 export default async function (pi: ExtensionAPI) {
-	registerFigureSchemaTool(pi);
 	installTranscriptHost();
 
 	let config: Config = loadConfig();
@@ -77,7 +58,7 @@ export default async function (pi: ExtensionAPI) {
 			charts.shutdown();
 			return;
 		}
-		const rich = config.enabled && Boolean(config.figures.enabled || config.mermaid.enabled);
+		const rich = config.enabled && Boolean(config.svg.enabled || config.mermaid.enabled);
 		if (rich) ensureProbeWidget(ctx);
 		else releaseProbeWidget(ctx);
 		charts.apply(rich);
@@ -93,6 +74,17 @@ export default async function (pi: ExtensionAPI) {
 		});
 		apply(ctx);
 	};
+
+	pi.on("before_agent_start", (event, ctx) => {
+		if (ctx.mode !== "tui" || !config.enabled) return;
+		const formats: string[] = [];
+		if (config.svg.enabled) formats.push("`svg`");
+		if (config.mermaid.enabled) formats.push("`mermaid`");
+		if (!formats.length) return;
+		event.systemPromptOptions.promptGuidelines.push(
+			`This terminal renders fenced ${formats.join(" and ")} code blocks inline as diagrams. When explaining architecture, flows, data, or relationships, output a focused ${formats.join(" or ")} block directly.`,
+		);
+	});
 
 	pi.on("session_start", (_event, ctx) => {
 		beginSession(ctx);

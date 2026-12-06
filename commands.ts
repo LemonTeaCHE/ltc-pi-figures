@@ -13,10 +13,10 @@ const SUBCOMMANDS = [
 	["on", "开启终端图表渲染并保存设置"],
 	["off", "关闭终端图表渲染并保存设置"],
 	["reset", "恢复全部默认配置"],
-	["set", "修改配置：set <key>=<value>（enabled | language | figures.enabled | mermaid.enabled）"],
+	["set", "修改配置：set <key>=<value>（enabled | language | svg.enabled | mermaid.enabled）"],
 ] as const;
 
-const SETTING_KEYS = ["enabled", "language", "figures.enabled", "mermaid.enabled"] as const;
+const SETTING_KEYS = ["enabled", "language", "svg.enabled", "mermaid.enabled"] as const;
 
 function parseBool(raw: string): boolean | undefined {
 	const lower = raw.trim().toLowerCase();
@@ -39,10 +39,10 @@ function applySetting(target: Config, key: string, rawValue: string): string | u
 			target.language = lower;
 			return undefined;
 		}
-		case "figures.enabled": {
+		case "svg.enabled": {
 			const parsed = parseBool(rawValue);
-			if (parsed === undefined) return `figures.enabled 可选：on | off（收到 ${rawValue}）`;
-			target.figures.enabled = parsed;
+			if (parsed === undefined) return `svg.enabled 可选：on | off（收到 ${rawValue}）`;
+			target.svg.enabled = parsed;
 			return undefined;
 		}
 		case "mermaid.enabled": {
@@ -60,7 +60,7 @@ function statusText(config: Config): string {
 	const flag = (value: boolean) => (value ? "on" : "off");
 	return [
 		`ltc-figures · 总开关 ${flag(config.enabled)} · 语言 ${config.language}`,
-		`JSON 图表 (tui-figure) ${flag(config.figures.enabled)} · Mermaid ${flag(config.mermaid.enabled)}`,
+		`SVG ${flag(config.svg.enabled)} · Mermaid ${flag(config.mermaid.enabled)}`,
 		`config ${configFilePath()}`,
 	].join("\n");
 }
@@ -101,7 +101,7 @@ const USAGE =
 
 export function registerLtcFiguresCommands(pi: ExtensionAPI, deps: CommandDeps): void {
 	pi.registerCommand("ltc-figures", {
-		description: "ltc-figures 终端图表绘制配置（JSON 图表与 Mermaid）",
+		description: "ltc-figures 终端图表绘制配置（SVG 与 Mermaid）",
 		getArgumentCompletions: (prefix) => {
 			const query = prefix.trimStart().toLowerCase();
 			if (/\s/u.test(query)) return null;

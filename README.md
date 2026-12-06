@@ -1,6 +1,6 @@
 # ltc-figures for Pi
 
-Pi 终端风格图表绘制插件，支持 `tui-figure` 与 `mermaid` 代码块。
+Pi 终端风格图表绘制插件，支持直接渲染 `svg` 与 `mermaid` 代码块，并自动转换为当前 Pi 主题配色与终端直角设计风格。
 
 ## 安装
 

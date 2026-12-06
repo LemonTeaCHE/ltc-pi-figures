@@ -35,17 +35,6 @@ function renderable(renderer, outputWidth, outputHeight, profile) {
 	return Number.isFinite(projected) && projected >= 1 && projected <= outputHeight + 1 && fitsFigureRaster(outputWidth, projected, profile);
 }
 
-async function layoutFigure(input) {
-	const { loadTypeScript } = await import("../shared/typescript.mjs");
-	let aliases;
-	try { aliases = JSON.parse(process.env.LTC_FIGURES_HOST_MODULE_ALIASES ?? "{}"); }
-	catch { throw new Error("Invalid host module aliases"); }
-	const { renderFigure } = await loadTypeScript(new URL("../figures/render.ts", import.meta.url).href, aliases);
-	const prepared = renderFigure(input.document, input.options);
-	if (Buffer.byteLength(prepared.svg) > FIGURE_BUDGET.svgBytes) throw new Error("size");
-	return { ...prepared, title: input.document.title };
-}
-
 async function present(natural, input) {
 	const { presentFigure, UNTITLED_FIGURE } = await import("../shared/figure-presentation.mjs");
 	const prepared = presentFigure(natural, input.palette, input.em, input.textEm, input);
@@ -58,8 +47,10 @@ process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canva
 		if (profile === "compose") {
 			const { layout, presentation } = input;
 			let natural;
-			if (layout.kind === "figure") natural = await layoutFigure(layout);
-			else {
+			if (layout.kind === "svg") {
+				const { prepareSvg } = await import("../shared/diagram-svg.mjs");
+				natural = prepareSvg(layout.input);
+			} else {
 				const { prepareDiagram } = await import("../shared/diagram-svg.mjs");
 				natural = prepareDiagram(layout.input);
 			}

@@ -1,7 +1,7 @@
 {
   "name": "ltc-figures",
   "version": "0.5.3",
-  "description": "ltc-figures for Pi: terminal-style declarative JSON charts, Mermaid diagrams and SVG rendering",
+  "description": "ltc-figures for Pi: terminal-style SVG and Mermaid rendering with automatic Pi theme adaptation",
   "type": "module",
   "license": "MIT",
   "keywords": [
@@ -23,14 +23,11 @@
     ]
   },
   "dependencies": {
-    "@dagrejs/dagre": "^1.1.8",
     "@xmldom/xmldom": "0.9.12",
     "color": "5.0.3",
     "css-select": "7.0.0",
     "css-tree": "3.2.1",
     "fontkit": "^2.0.4",
-    "jiti": "^2.7.0",
-    "linebreak": "^1.1.0",
     "lovely-mermaid": "^0.3.3",
     "marked": "^18.0.11",
     "pele": "1.10.0",
@@ -43,7 +40,6 @@
   "peerDependencies": {
     "@earendil-works/pi-ai": ">=1.4.0",
     "@earendil-works/pi-coding-agent": ">=1.4.0",
-    "@earendil-works/pi-tui": ">=1.4.0",
-    "typebox": "*"
+    "@earendil-works/pi-tui": ">=1.4.0"
   }
 }

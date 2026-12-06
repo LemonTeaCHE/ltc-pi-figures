@@ -1,8 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { hostModuleAliases } from "../util/modules.ts";
-import type { FigureDocument } from "../figures/schema.ts";
-import type { FigureRenderOptions } from "../figures/drawing.ts";
 
 export interface MermaidText {
 	success: boolean;
@@ -23,6 +20,11 @@ export interface DiagramInput {
 	em: number;
 	palette: Readonly<Record<string, string>>;
 }
+export interface SvgInput {
+	source: string;
+	em: number;
+	palette: Readonly<Record<string, string>>;
+}
 export interface PreparedSvg {
 	svg: string;
 	width: number;
@@ -32,7 +34,7 @@ export interface PreparedSvg {
 }
 export interface ComposedSvg { prepared?: PreparedSvg; failure?: "layout" | "presentation" }
 export type FigureLayout = { kind: "diagram"; input: DiagramInput }
-	| { kind: "figure"; document: FigureDocument; options: FigureRenderOptions };
+	| { kind: "svg"; input: SvgInput };
 type Profile = "chart";
 type Result = FigurePng | PreparedSvg | MermaidText | ComposedSvg;
 interface RasterCanvas { widthPx: number; heightPx: number }
@@ -168,7 +170,7 @@ class RasterQueue {
 		let child: ChildProcess;
 		try {
 			child = fork(fileURLToPath(new URL("./figure-worker.mjs", import.meta.url)), [], {
-				execArgv: ["--max-old-space-size=192"], env: { ...process.env, LTC_FIGURES_HOST_MODULE_ALIASES: JSON.stringify(hostModuleAliases()) }, serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"],
+				execArgv: ["--max-old-space-size=192"], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"],
 			});
 		} catch { return undefined; }
 		child.on("message", (message: { id: number; result?: MermaidText; prepared?: PreparedSvg; png?: Uint8Array; widthPx?: number; heightPx?: number; phase?: "presentation"; error?: string }) => {
