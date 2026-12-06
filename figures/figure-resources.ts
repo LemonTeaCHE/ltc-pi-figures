@@ -1,5 +1,5 @@
 import { LruCache } from "../shared/cache.ts";
-import { ChartImage, type ChartSize } from "./chart-image.ts";
+import { FigureImage, type FigureSize } from "./figure-image.ts";
 import { FigureRasterizer, type FigurePng } from "./figure-raster.ts";
 import { clearSharedCropCache, registerSharedFigure, removeSharedFigure, type FigureAsset, type FigureKind } from "./figure-bridge.ts";
 import { captureViewport } from "../host/viewport.ts";
@@ -9,7 +9,7 @@ export interface FigureImageSlot {
 	preparation: string;
 	assetId: string;
 	kind: FigureKind;
-	image: ChartImage;
+	image: FigureImage;
 	bytes: number;
 	source?: string;
 	asset: FigureAsset;
@@ -35,7 +35,7 @@ export interface FigureMount {
 	key: string;
 	preparation: string;
 	svg: string;
-	size: ChartSize;
+	size: FigureSize;
 	padding: number;
 	alt: string;
 	asset: Omit<FigureAsset, "data" | "mimeType" | "width" | "height">;
@@ -145,7 +145,7 @@ export class FigureResources {
 			if (!this.pngs.set(key, png, png.bytes * 2)) return false;
 		}
 
-		const image = new ChartImage(size, input.padding, this.options.write);
+		const image = new FigureImage(size, input.padding, this.options.write);
 		try {
 			if (!await image.prepare(png, input.alt) || !valid()) {
 				image.dispose();

@@ -9,7 +9,7 @@
     "pi",
     "pi-extension",
     "figures",
-    "charts",
+    "diagrams",
     "mermaid",
     "svg",
     "ltc-figures"
@@ -19,7 +19,7 @@
       "./index.ts"
     ],
     "skills": [
-      "./skills/tui-charts"
+      "./skills/ltc-figures"
     ]
   },
   "dependencies": {

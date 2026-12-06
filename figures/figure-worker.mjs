@@ -67,7 +67,7 @@ process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canva
 			reply({ id, prepared: await present(input.natural, input) });
 			return;
 		}
-		if (profile !== "chart") throw new Error("profile");
+		if (profile !== "figure") throw new Error("profile");
 		if (typeof svg !== "string" || Buffer.byteLength(svg) > FIGURE_BUDGET.svgBytes
 			|| !Number.isInteger(widthPx) || !Number.isInteger(heightPx)
 			|| !fitsFigureRaster(widthPx, heightPx, profile)) throw new Error("size");
@@ -93,7 +93,7 @@ process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canva
 		const rendered = renderer.render();
 		if (!fitsFigureRaster(rendered.width, rendered.height, profile)) throw new Error("size");
 		const png = new Uint8Array(rendered.asPng());
-		if (profile === "chart" && png.byteLength > 4 * 1024 * 1024) throw new Error("size");
+		if (profile === "figure" && png.byteLength > 4 * 1024 * 1024) throw new Error("size");
 		reply({ id, png, widthPx: rendered.width, heightPx: rendered.height }, [png.buffer]);
 	} catch {
 		reply({ id, error: "raster" });

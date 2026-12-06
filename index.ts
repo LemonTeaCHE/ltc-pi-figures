@@ -3,7 +3,7 @@ import type { TUI } from "@earendil-works/pi-tui";
 import { normalizeConfig, type Config } from "./config.ts";
 import { loadConfig, saveConfig } from "./config-file.ts";
 import { registerLtcFiguresCommands } from "./commands.ts";
-import { createChartController } from "./charts/chart-controller.ts";
+import { createFigureController } from "./figures/figure-controller.ts";
 import { installTranscriptHost } from "./host/transcript.ts";
 import { SessionEpoch } from "./util/epoch.ts";
 import { tr } from "./shared/labels.ts";
@@ -41,7 +41,7 @@ export default async function (pi: ExtensionAPI) {
 		}
 	};
 
-	const charts = createChartController({
+	const figures = createFigureController({
 		config: () => config,
 		theme: () => activeCtx?.ui.theme,
 		tui: currentTui,
@@ -49,26 +49,26 @@ export default async function (pi: ExtensionAPI) {
 		epoch: () => sessionToken,
 		requestRender,
 		onLoadError: () => activeCtx?.ui.notify(tr(config.language,
-			"图表模块加载失败。请在插件项目根目录执行 npm install --omit=dev --legacy-peer-deps，然后 /reload。",
-			"Figure rendering could not load. Run npm install --omit=dev --legacy-peer-deps in the extension project root, then /reload."), "warning"),
+			"ltc-figures 渲染模块加载失败。请在插件项目根目录执行 npm install --omit=dev --legacy-peer-deps，然后 /reload。",
+			"ltc-figures rendering could not load. Run npm install --omit=dev --legacy-peer-deps in the extension project root, then /reload."), "warning"),
 	});
 
 	const apply = (ctx: ExtensionContext): void => {
 		if (ctx.mode !== "tui") {
-			charts.shutdown();
+			figures.shutdown();
 			return;
 		}
 		const rich = config.enabled && Boolean(config.svg.enabled || config.mermaid.enabled);
 		if (rich) ensureProbeWidget(ctx);
 		else releaseProbeWidget(ctx);
-		charts.apply(rich);
+		figures.apply(rich);
 		requestRender();
 	};
 
 	const beginSession = (ctx: ExtensionContext): void => {
 		sessionToken = epochs.begin();
 		activeCtx = ctx;
-		charts.shutdown();
+		figures.shutdown();
 		config = loadConfig((message, level) => {
 			if (ctx.mode === "tui") ctx.ui.notify(message, level);
 		});
@@ -97,13 +97,13 @@ export default async function (pi: ExtensionAPI) {
 	pi.on("session_tree", (_event, ctx) => {
 		sessionToken = epochs.begin();
 		activeCtx = ctx;
-		charts.reset();
+		figures.reset();
 		apply(ctx);
 	});
 
 	pi.on("session_shutdown", () => {
 		sessionToken = epochs.begin();
-		charts.shutdown();
+		figures.shutdown();
 		if (activeCtx) releaseProbeWidget(activeCtx);
 		activeTui = undefined;
 		activeCtx = undefined;
@@ -121,7 +121,10 @@ export default async function (pi: ExtensionAPI) {
 		config: () => config,
 		commit: (ctx, next, note) => {
 			const saved = persistConfig(ctx, next);
-			ctx.ui.notify(saved ? note : `${note}（配置写入失败）`, saved ? "info" : "warning");
+			ctx.ui.notify(
+				saved ? note : tr(next.language, `${note}（配置写入失败）`, `${note} (failed to save config)`),
+				saved ? "info" : "warning",
+			);
 		},
 	});
 }

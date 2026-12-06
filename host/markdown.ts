@@ -2,7 +2,7 @@ import { Markdown, type Component, type TuiMouseEvent } from "@earendil-works/pi
 import { isKind } from "./transcript.ts";
 import { Marked } from "marked";
 
-const MARK = Symbol.for("ltc-figures.charts.markdown");
+const MARK = Symbol.for("ltc-figures.markdown");
 const fenceParser = new Marked();
 let fenceSequence = 0;
 
@@ -14,13 +14,14 @@ function shieldFences(source: string, languages: readonly string[]): { text: str
 	const text = fenceParser.lexer(source).map(token => {
 		if (token.type !== "code" || !languages.includes((token.lang ?? "").trim().split(/\s+/, 1)[0]!.toLowerCase())) return token.raw;
 		return token.raw.replace(/^([ \t]{0,3}(?:`{3,}|~{3,})[ \t]*)([^\s`~]+)/, (_match, opening: string, language: string) => {
-			const marker = `${prefix}${restored.size}`;
+			const marker = `${prefix}${restored.size}-`;
 			restored.set(marker, language);
 			return opening + marker;
 		});
 	}).join("");
 	if (!restored.size) return { text: source, restore: text => text };
-	return { text, restore: value => { for (const [marker, language] of restored) value = value.replaceAll(marker, language); return value; } };
+	const pattern = new RegExp(`${prefix}\\d+-`, "g");
+	return { text, restore: value => value.replace(pattern, marker => restored.get(marker) ?? marker) };
 }
 
 export interface MarkdownToken {

@@ -4,7 +4,7 @@ import { isGraphicsProtocolLine } from "./figure-bridge.ts";
 import { sanitizeStatus } from "../shared/text.ts";
 import { figureBodySize, figureViewport } from "../shared/figure-sizing.mjs";
 
-export interface ChartSize {
+export interface FigureSize {
 	readonly contentWidth: number;
 	readonly maxWidthCells: number;
 	readonly maxHeightCells: number;
@@ -20,27 +20,27 @@ export interface ChartSize {
 	readonly textEmPx?: number;
 }
 
-export interface ChartSizeInput {
+export interface FigureSizeInput {
 	columns: number;
 	cells: CellDimensions;
 	natural: { width: number; height: number; textEmPx?: number };
 }
 
-export function chartSize({ columns, cells, natural }: ChartSizeInput): ChartSize | undefined {
+export function figureSize({ columns, cells, natural }: FigureSizeInput): FigureSize | undefined {
 	return figureBodySize({ viewport: figureViewport({ columns, cells }), natural });
 }
 
-export class ChartImage implements Component {
+export class FigureImage implements Component {
 	private image: Image | undefined;
 	private lines: string[] = [];
 	private hiddenLines: string[] = [];
 	private layoutWidth: number | undefined;
 	private layoutProtocol: ReturnType<typeof getCapabilities>["images"] | undefined;
 	private hidden = false;
-	readonly size: ChartSize;
+	readonly size: FigureSize;
 	private readonly pad: number;
 	private readonly write: (data: string) => void;
-	constructor(size: ChartSize, pad: number, write: (data: string) => void) {
+	constructor(size: FigureSize, pad: number, write: (data: string) => void) {
 		this.size = size; this.pad = pad; this.write = write;
 	}
 

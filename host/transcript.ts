@@ -33,9 +33,9 @@ export function findChat(tui: unknown): ChatLike | undefined {
 	return terminal && hosts.get(terminal);
 }
 
-export function installChartRenderHook(behavior: MethodBehavior): void {
+export function installFigureRenderHook(behavior: MethodBehavior): void {
 	for (const renderer of [TuiMainScreen, TuiAltScreen]) {
 		const prototype = renderer?.prototype;
-		if (prototype) hookMethod(prototype, "doRender", "charts.visibility", behavior);
+		if (prototype) hookMethod(prototype, "doRender", "figures.visibility", behavior);
 	}
 }

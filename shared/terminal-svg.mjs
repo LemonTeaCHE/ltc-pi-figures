@@ -340,10 +340,12 @@ function isNeutralColor(color) {
 	const chroma = Math.max(r, g, b) - Math.min(r, g, b);
 	const sat = color.saturationl();
 	const lum = color.lightness();
-	if (chroma < 28 || sat < 26) return true;
-	if (lum < 15 && chroma < 42) return true;
-	if (lum < 20 && sat < 36 && chroma < 38) return true;
-	if (lum > 93 && chroma < 24) return true;
+	if (chroma < 8 || sat < 18) return true;
+	if (lum >= 84 && sat >= 55 && chroma >= 10) return false;
+	if (lum <= 24 && sat >= 45 && chroma >= 36) return false;
+	if (chroma < 30 || sat < 34) return true;
+	if (lum < 22 && sat < 45) return true;
+	if (lum > 90 && sat < 55) return true;
 	return false;
 }
 
@@ -351,7 +353,7 @@ function isTintedFill(color, sourceIsDark) {
 	const alpha = color.alpha();
 	if (alpha < 0.35) return true;
 	const lum = color.lightness();
-	return sourceIsDark ? lum <= 28 : lum >= 76;
+	return sourceIsDark ? lum <= 28 : lum >= 78;
 }
 
 function relativeLuminance(color) {
@@ -370,6 +372,40 @@ function contrastRatio(a, b) {
 
 function mixHex(baseHex, tintHex, weight) {
 	return Color(baseHex).mix(Color(tintHex), Math.max(0, Math.min(1, weight))).hex();
+}
+
+function ensureReadableTextColor(color, background, themeFg, themeBg, minContrast = 4.5) {
+	if (contrastRatio(color, background) >= minContrast) return color;
+	const bgIsDark = relativeLuminance(background) < 0.25;
+	if (color.saturationl() >= 18) {
+		const [h, s, l] = color.hsl().array();
+		for (const delta of [8, 16, 24, 34, 44]) {
+			const nextL = bgIsDark ? Math.min(92, l + delta) : Math.max(14, l - delta);
+			const adjusted = Color.hsl(h, Math.min(100, s), nextL);
+			if (contrastRatio(adjusted, background) >= minContrast) return adjusted;
+		}
+	}
+	const candidates = [themeFg, themeBg, Color("#ffffff"), Color("#111111")];
+	let best = candidates[0];
+	let bestRatio = contrastRatio(best, background);
+	for (const candidate of candidates.slice(1)) {
+		const ratio = contrastRatio(candidate, background);
+		if (ratio > bestRatio && (bestRatio < minContrast || candidate === themeBg)) {
+			best = candidate;
+			bestRatio = ratio;
+		}
+	}
+	return best;
+}
+
+function hueFamily(hue) {
+	const normalized = ((hue % 360) + 360) % 360;
+	if (normalized >= 335 || normalized <= 18) return "red";
+	if (normalized <= 68) return "amber";
+	if (normalized <= 165) return "green";
+	if (normalized <= 205) return "cyan";
+	if (normalized <= 255) return "blue";
+	return "violet";
 }
 
 function themeVariables(palette) {
@@ -460,6 +496,219 @@ function inferBodyTextEm(records) {
 		if (acc >= total / 2) return Math.max(8, Math.min(48, item.size));
 	}
 	return Math.max(8, Math.min(48, samples[0].size));
+}
+
+function polishPeleDiagram(doc, root, palette, em) {
+	const classList = element => (element.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+	const isClass = (element, name) => classList(element).includes(name);
+	const makeEl = (tag, attrs) => {
+		const node = doc.createElementNS(NS, tag);
+		for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+		return node;
+	};
+	const numAttr = (element, name) => {
+		const value = Number.parseFloat(element.getAttribute(name) ?? "");
+		return Number.isFinite(value) ? value : undefined;
+	};
+
+	const baseStroke = Math.max(1, Number((em / 14).toFixed(2)));
+	const hairline = Number((baseStroke * 0.85).toFixed(2));
+	const accentStroke = Number((baseStroke * 1.15).toFixed(2));
+	const accentSurface = palette.accentSurface ?? mixHex(palette.bg, palette.accent, 0.12);
+	const accentBorder = palette.accentBorder ?? palette.accent;
+	const borderStrong = palette.borderStrong ?? palette.border;
+	const replyStroke = palette.borderStrong ?? palette.muted;
+
+	const dashedMessageIds = new Set();
+	for (const element of Array.from(root.getElementsByTagName("*"))) {
+		if (element.localName === "g" && isClass(element, "pele-message")) {
+			const paths = children(element).filter(child => child.nodeType === 1 && child.localName === "path");
+			const dashed = paths.some(path => !isClass(path, "pele-marker") && path.hasAttribute("stroke-dasharray") && path.getAttribute("stroke-dasharray") !== "none");
+			if (dashed) {
+				const id = element.getAttribute("data-id");
+				if (id) dashedMessageIds.add(id);
+				for (const path of paths) {
+					if (isClass(path, "pele-marker")) path.setAttribute("fill", replyStroke);
+					else path.setAttribute("stroke", replyStroke);
+				}
+			}
+		}
+	}
+
+	for (const element of Array.from(root.getElementsByTagName("*"))) {
+		const tag = element.localName;
+
+		if (tag === "path" && isClass(element, "pele-lifeline")) {
+			element.setAttribute("stroke", palette.rule);
+			element.setAttribute("stroke-dasharray", "4 4");
+			element.setAttribute("stroke-width", String(hairline));
+			continue;
+		}
+
+		if (tag === "rect" && isClass(element, "pele-activation")) {
+			element.setAttribute("fill", accentSurface);
+			element.setAttribute("stroke", accentBorder);
+			element.setAttribute("stroke-width", String(baseStroke));
+			continue;
+		}
+
+		if (tag !== "g") continue;
+
+		if (isClass(element, "pele-cluster")) {
+			const rect = children(element).find(child => child.nodeType === 1 && child.localName === "rect");
+			if (rect) {
+				rect.setAttribute("fill", palette.panel);
+				rect.setAttribute("fill-opacity", "0.75");
+				rect.setAttribute("stroke", palette.rule);
+				rect.setAttribute("stroke-dasharray", "4 3");
+				rect.setAttribute("stroke-width", String(baseStroke));
+			}
+			for (const text of children(element).filter(child => child.nodeType === 1 && child.localName === "text")) {
+				text.setAttribute("fill", palette.muted);
+				text.setAttribute("font-weight", "bold");
+			}
+		} else if (isClass(element, "pele-shape-diam")) {
+			const poly = children(element).find(child => child.nodeType === 1 && child.localName === "polygon");
+			if (poly) {
+				poly.setAttribute("fill", accentSurface);
+				poly.setAttribute("stroke", accentBorder);
+				poly.setAttribute("stroke-width", String(accentStroke));
+			}
+		} else if (isClass(element, "pele-shape-stadium")) {
+			const rect = children(element).find(child => child.nodeType === 1 && child.localName === "rect");
+			if (rect) {
+				rect.setAttribute("fill", accentSurface);
+				rect.setAttribute("stroke", accentBorder);
+				rect.setAttribute("stroke-width", String(accentStroke));
+				const x = numAttr(rect, "x");
+				const y = numAttr(rect, "y");
+				const w = numAttr(rect, "width");
+				const h = numAttr(rect, "height");
+				if (x !== undefined && y !== undefined && w && h && w >= 16) {
+					const capW = Math.max(2, Number((em * 0.16).toFixed(2)));
+					const leftCap = makeEl("rect", { x, y, width: capW, height: h, fill: palette.accent, stroke: "none" });
+					const rightCap = makeEl("rect", { x: x + w - capW, y, width: capW, height: h, fill: palette.accent, stroke: "none" });
+					const nextSibling = rect.nextSibling;
+					element.insertBefore(leftCap, nextSibling);
+					element.insertBefore(rightCap, nextSibling);
+				}
+			}
+		} else if (isClass(element, "pele-shape-cyl")) {
+			const paths = children(element).filter(child => child.nodeType === 1 && child.localName === "path");
+			if (paths[0]) {
+				paths[0].setAttribute("fill", palette.surface);
+				paths[0].setAttribute("stroke", borderStrong);
+				paths[0].setAttribute("stroke-width", String(baseStroke));
+			}
+			if (paths[1]) {
+				paths[1].setAttribute("stroke", accentBorder);
+				paths[1].setAttribute("stroke-width", String(baseStroke));
+			}
+		} else if (isClass(element, "pele-actor")) {
+			const isFooter = isClass(element, "pele-actor-footer");
+			const rect = children(element).find(child => child.nodeType === 1 && child.localName === "rect");
+			const texts = children(element).filter(child => child.nodeType === 1 && child.localName === "text");
+			if (rect) {
+				rect.setAttribute("fill", isFooter ? palette.panel : palette.surface);
+				rect.setAttribute("stroke", isFooter ? palette.rule : borderStrong);
+				rect.setAttribute("stroke-width", String(baseStroke));
+				if (!isFooter) {
+					const x = numAttr(rect, "x");
+					const y = numAttr(rect, "y");
+					const w = numAttr(rect, "width");
+					const h = numAttr(rect, "height");
+					if (x !== undefined && y !== undefined && w && h && h >= 12) {
+						const barH = Math.max(2, Number((em * 0.16).toFixed(2)));
+						const topBar = makeEl("rect", { x, y, width: w, height: barH, fill: palette.accent, stroke: "none" });
+						element.insertBefore(topBar, rect.nextSibling);
+					}
+				}
+			}
+			for (const text of texts) {
+				text.setAttribute("fill", isFooter ? palette.muted : palette.fg);
+				if (!isFooter) text.setAttribute("font-weight", "bold");
+			}
+		} else if (isClass(element, "pele-class") || isClass(element, "pele-entity")) {
+			const rect = children(element).find(child => child.nodeType === 1 && child.localName === "rect");
+			const dividers = children(element).filter(child => child.nodeType === 1 && (child.localName === "line" || child.localName === "path") && isClass(child, "pele-divider"));
+			if (rect) {
+				rect.setAttribute("fill", palette.surface);
+				rect.setAttribute("stroke", borderStrong);
+				rect.setAttribute("stroke-width", String(baseStroke));
+				const x = numAttr(rect, "x");
+				const y = numAttr(rect, "y");
+				const w = numAttr(rect, "width");
+				const firstDivider = dividers[0];
+				let dividerY = firstDivider ? numAttr(firstDivider, "y1") : undefined;
+				if (dividerY === undefined && firstDivider) {
+					const match = /^M\s*[+\-]?(?:\d*\.)?\d+[\s,]+([+\-]?(?:\d*\.)?\d+)/i.exec(firstDivider.getAttribute("d") ?? "");
+					if (match) dividerY = Number(match[1]);
+				}
+				if (x !== undefined && y !== undefined && w && dividerY !== undefined && dividerY > y) {
+					const headerBg = makeEl("rect", {
+						x: x + baseStroke / 2,
+						y: y + baseStroke / 2,
+						width: Math.max(0, w - baseStroke),
+						height: Math.max(0, dividerY - y - baseStroke / 2),
+						fill: accentSurface,
+						stroke: "none",
+					});
+					element.insertBefore(headerBg, rect.nextSibling);
+					const barH = Math.max(2, Number((em * 0.14).toFixed(2)));
+					const topBar = makeEl("rect", { x, y, width: w, height: barH, fill: palette.accent, stroke: "none" });
+					element.insertBefore(topBar, headerBg.nextSibling);
+				}
+			}
+			for (const divider of dividers) {
+				divider.setAttribute("stroke", palette.rule);
+				divider.setAttribute("stroke-width", String(hairline));
+			}
+			const label = children(element).find(child => child.nodeType === 1 && child.localName === "text" && isClass(child, "pele-label"));
+			if (label) {
+				label.setAttribute("fill", palette.fg);
+				label.setAttribute("font-weight", "bold");
+			}
+			for (const member of descendants(element, "text").filter(t => isClass(t, "pele-member"))) {
+				member.setAttribute("fill", palette.muted);
+			}
+		} else if (isClass(element, "pele-state-start") || isClass(element, "pele-state-end")) {
+			const circles = children(element).filter(child => child.nodeType === 1 && child.localName === "circle");
+			if (isClass(element, "pele-state-start") && circles[0]) {
+				circles[0].setAttribute("fill", palette.accent);
+			} else if (isClass(element, "pele-state-end")) {
+				if (circles[0]) {
+					circles[0].setAttribute("fill", palette.bg);
+					circles[0].setAttribute("stroke", palette.accent);
+					circles[0].setAttribute("stroke-width", String(accentStroke));
+				}
+				if (circles[1]) circles[1].setAttribute("fill", palette.accent);
+			}
+		} else if (isClass(element, "pele-edge-label")) {
+			const id = element.getAttribute("data-id");
+			const isReply = id ? dashedMessageIds.has(id) : false;
+			const rect = children(element).find(child => child.nodeType === 1 && child.localName === "rect");
+			if (rect) {
+				const x = numAttr(rect, "x");
+				const y = numAttr(rect, "y");
+				const w = numAttr(rect, "width");
+				const h = numAttr(rect, "height");
+				if (x !== undefined && y !== undefined && w && h) {
+					const padX = 4;
+					const padY = 1.5;
+					rect.setAttribute("x", String(x - padX));
+					rect.setAttribute("y", String(y - padY));
+					rect.setAttribute("width", String(w + padX * 2));
+					rect.setAttribute("height", String(h + padY * 2));
+				}
+				rect.setAttribute("fill", palette.bg);
+				rect.setAttribute("stroke", palette.rule);
+				rect.setAttribute("stroke-width", String(hairline));
+			}
+			for (const text of children(element).filter(child => child.nodeType === 1 && child.localName === "text")) {
+				text.setAttribute("fill", isReply ? palette.muted : palette.fg);
+			}
+		}
+	}
 }
 
 export function terminalSvg(source, palette, options = {}) {
@@ -655,23 +904,76 @@ export function terminalSvg(source, palette, options = {}) {
 			&& (Number.parseFloat(record.computed.get("y") ?? record.element.getAttribute("y") ?? "NaN") <= vbY + vbH * 0.18);
 	});
 
+	// Detect small solid arrowhead/pointer polygons so they inherit edge color instead of surface fill
+	const pointerShapes = new Set();
+	const pointerBoxes = [];
+	for (const record of records) {
+		if (record.tag !== "polygon" || isInside(record.element, "defs") || isMarker(record.element)) continue;
+		const fillVal = record.computed.get("fill") ?? "black";
+		if (/^(none|transparent|url\()/i.test(fillVal)) continue;
+		const nums = (record.element.getAttribute("points") ?? "").trim().split(/[\s,]+/).map(Number);
+		if (nums.length < 6 || nums.length > 10 || nums.length % 2 !== 0 || !nums.every(Number.isFinite)) continue;
+		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+		for (let i = 0; i < nums.length; i += 2) {
+			if (nums[i] < minX) minX = nums[i];
+			if (nums[i] > maxX) maxX = nums[i];
+			if (nums[i + 1] < minY) minY = nums[i + 1];
+			if (nums[i + 1] > maxY) maxY = nums[i + 1];
+		}
+		const spanW = maxX - minX;
+		const spanH = maxY - minY;
+		if (spanW > 0 && spanH > 0 && Math.max(spanW, spanH) <= effectiveEm * 1.8) {
+			const offset = parseSimpleTranslate(record.element) ?? { tx: 0, ty: 0 };
+			pointerShapes.add(record.element);
+			pointerBoxes.push({ x1: minX + offset.tx, y1: minY + offset.ty, x2: maxX + offset.tx, y2: maxY + offset.ty });
+		}
+	}
+
+	const nearPointer = (x, y) => {
+		const margin = effectiveEm * 0.85;
+		return pointerBoxes.some(box => x >= box.x1 - margin && x <= box.x2 + margin && y >= box.y1 - margin && y <= box.y2 + margin);
+	};
+
 	const textRole = record => {
 		let label = record;
 		for (let at = record.element.parentNode; at?.nodeType === 1; at = at.parentNode) {
 			if (at.localName === "text") { label = byElement.get(at) ?? record; break; }
 		}
 		if (label === heading || ancestor(record.element, at => hasClass(at, "pele-title"))) return "title";
-		if (record.size < effectiveEm * 0.92 || ancestor(record.element, at => hasClass(at, "pele-edge-label") || hasClass(at, "pele-cluster-label"))) return "muted";
+		if (ancestor(record.element, at => hasClass(at, "pele-cluster-label"))) return "muted";
+		if (ancestor(record.element, at => hasClass(at, "pele-edge-label"))) return "text";
+		if (record.size < effectiveEm * 0.78) return "muted";
+		if (record.size < effectiveEm * 0.92) {
+			const content = (label.element.textContent ?? "").trim();
+			const original = concreteColor(record.computed.get("fill"));
+			const primaryInSource = original && isNeutralColor(original)
+				&& (sourceIsDark ? original.lightness() >= 70 : original.lightness() <= 32);
+			if (primaryInSource && content.length <= 12) return "text";
+			return "muted";
+		}
 		return "text";
 	};
 
 	const strokeRole = record => {
 		if (isMarker(record.element) || ["marker-start", "marker-mid", "marker-end"].some(name => /^url\(/.test(record.computed.get(name) ?? ""))) return "edge";
 		if (ancestor(record.element, at => hasClass(at, "pele-edge"))) return "edge";
+		if (ancestor(record.element, at => hasClass(at, "pele-lifeline") || hasClass(at, "pele-divider"))) return "rule";
 		const dash = record.computed.get("stroke-dasharray");
 		if (dash && dash !== "none" && ["line", "path"].includes(record.tag)) return "grid";
+		if (record.tag === "line") {
+			const x1 = pixels(record.computed.get("x1") ?? record.element.getAttribute("x1") ?? "0", record.size) ?? 0;
+			const y1 = pixels(record.computed.get("y1") ?? record.element.getAttribute("y1") ?? "0", record.size) ?? 0;
+			const x2 = pixels(record.computed.get("x2") ?? record.element.getAttribute("x2") ?? "0", record.size) ?? 0;
+			const y2 = pixels(record.computed.get("y2") ?? record.element.getAttribute("y2") ?? "0", record.size) ?? 0;
+			const offset = parseSimpleTranslate(record.element) ?? { tx: 0, ty: 0 };
+			if (nearPointer(x1 + offset.tx, y1 + offset.ty) || nearPointer(x2 + offset.tx, y2 + offset.ty)) return "edge";
+			const len = Math.hypot(x2 - x1, y2 - y1);
+			const orthogonal = Math.abs(x1 - x2) < 0.5 || Math.abs(y1 - y2) < 0.5;
+			if (orthogonal && len >= effectiveEm * 5) return "axis";
+			return "edge";
+		}
 		if (record.tag === "path" && !/[zZ]\s*$/.test(record.computed.get("d") ?? record.element.getAttribute("d") ?? "")) return "edge";
-		return ["line", "polyline"].includes(record.tag) ? "edge" : "border";
+		return record.tag === "polyline" ? "edge" : "border";
 	};
 
 	const visibleText = records.some(record => record.tag === "text" && record.element.textContent?.trim());
@@ -683,7 +985,7 @@ export function terminalSvg(source, palette, options = {}) {
 	);
 	const paletteColors = new Set(Object.values(palette).map(value => concreteColor(value)?.hex().toLowerCase()).filter(Boolean));
 
-	const categories = new Map();
+	const familyCategories = new Map();
 	const series = Array.from({ length: 6 }, (_, index) => palette[`c${index + 1}`]).filter(Boolean);
 	const semanticPool = [...new Set([...series, palette.accent, palette.success, palette.warning, palette.error].filter(Boolean))];
 
@@ -694,18 +996,25 @@ export function terminalSvg(source, palette, options = {}) {
 
 	const categoryColor = original => {
 		const hue = original.hue();
-		const used = new Set(categories.values());
+		const family = hueFamily(hue);
+		const existing = familyCategories.get(family);
+		if (existing) return existing;
+		const used = new Set(familyCategories.values());
 		const semanticTarget =
-			(hue >= 335 || hue <= 18) ? palette.error
-				: (hue > 18 && hue <= 68) ? palette.warning
-					: (hue >= 85 && hue <= 165) ? palette.success
+			family === "red" ? palette.error
+				: family === "amber" ? palette.warning
+					: family === "green" ? palette.success
 						: undefined;
-		if (semanticTarget && !used.has(semanticTarget) && hueDistance(semanticTarget, hue) <= 55) {
-			return semanticTarget;
+		let chosen;
+		if (semanticTarget && !used.has(semanticTarget) && hueDistance(semanticTarget, hue) <= 65) {
+			chosen = semanticTarget;
+		} else {
+			const available = semanticPool.filter(color => !used.has(color));
+			const pool = available.length ? available : series;
+			chosen = pool.reduce((best, color) => (hueDistance(color, hue) < hueDistance(best, hue) ? color : best));
 		}
-		const available = semanticPool.filter(color => !used.has(color));
-		const pool = available.length ? available : series;
-		return pool.reduce((best, color) => (hueDistance(color, hue) < hueDistance(best, hue) ? color : best));
+		familyCategories.set(family, chosen);
+		return chosen;
 	};
 
 	const paint = (value, role, preserveMask, contextColor = "black", contextual = false, isShapeFill = false) => {
@@ -732,6 +1041,7 @@ export function terminalSvg(source, palette, options = {}) {
 			muted: palette.muted,
 			border: palette.border,
 			rule: palette.rule,
+			axis: palette.axis ?? palette.border,
 			grid: palette.grid ?? palette.rule,
 			edge: palette.edge ?? palette.accent,
 		};
@@ -753,8 +1063,10 @@ export function terminalSvg(source, palette, options = {}) {
 				}
 			} else if (role === "grid") {
 				target = palette.grid ?? palette.rule;
+			} else if (role === "axis") {
+				target = palette.axis ?? palette.border;
 			} else if (role === "border" || role === "rule" || role === "edge") {
-				const themeStroke = !symbolic && matches([palette.border, palette.rule, palette.grid]);
+				const themeStroke = !symbolic && matches([palette.border, palette.borderStrong, palette.rule, palette.grid, palette.axis]);
 				if (themeStroke) target = original;
 				else {
 					const isSubtleLine = sourceIsDark ? lum < 28 : lum > 78;
@@ -762,7 +1074,7 @@ export function terminalSvg(source, palette, options = {}) {
 				}
 			} else {
 				// Neutral shape fill
-				if (matches([palette.bg, palette.surface, palette.panel])) target = original;
+				if (matches([palette.bg, palette.surface, palette.panel, palette.accentSurface])) target = original;
 				else if (sourceIsDark) {
 					target = lum < 12 ? palette.bg : lum < 22 ? palette.surface : palette.panel;
 				} else {
@@ -772,18 +1084,11 @@ export function terminalSvg(source, palette, options = {}) {
 		} else if (paletteColors.has(key)) {
 			target = original;
 		} else {
-			// Chromatic color: preserve hue consistently across the chart
-			const hueBucket = `${Math.round(original.hue() / 8)}:${key}`;
-			const lookupKey = categories.has(key) ? key : hueBucket;
-			if (!categories.has(key)) {
-				const mapped = categoryColor(original);
-				categories.set(key, mapped);
-				categories.set(lookupKey, mapped);
-			}
-			const baseMapped = categories.get(key);
+			// Chromatic color: preserve hue family consistently across the figure
+			const baseMapped = categoryColor(original);
 			if (isShapeFill && isTintedFill(original, sourceIsDark)) {
-				target = mixHex(palette.bg, baseMapped, themeIsDark ? 0.18 : 0.14);
-				return Color(target).alpha(Math.max(original.alpha(), 0.9)).rgb().string();
+				target = mixHex(palette.bg, baseMapped, themeIsDark ? 0.16 : 0.11);
+				return Color(target).alpha(Math.max(original.alpha(), 0.92)).rgb().string();
 			}
 			target = baseMapped;
 		}
@@ -838,8 +1143,9 @@ export function terminalSvg(source, palette, options = {}) {
 			if (isCanvas && (name === "fill" || name === "stroke")) {
 				output = "none";
 			} else if (["fill", "stroke", "stop-color", "color"].includes(name)) {
-				const isShapeFill = (name === "fill" || name === "stop-color") && !["text", "tspan", "textPath"].includes(tag) && !marker;
-				const role = marker
+				const isPointer = pointerShapes.has(element);
+				const isShapeFill = (name === "fill" || name === "stop-color") && !["text", "tspan", "textPath"].includes(tag) && !marker && !isPointer;
+				const role = marker || isPointer
 					? "edge"
 					: name === "stroke"
 						? strokeRole(record)
@@ -903,34 +1209,38 @@ export function terminalSvg(source, palette, options = {}) {
 			}
 		}
 
-		// Contrast guard for text sitting directly over a filled shape
-		if (tag === "text" && !mask && filledBoxes.length && element.textContent?.trim()) {
-			const offset = parseSimpleTranslate(element);
-			if (offset) {
-				const tx = (pixels(element.getAttribute("x") ?? "0", size) ?? 0) + offset.tx;
-				const ty = (pixels(element.getAttribute("y") ?? "0", size) ?? 0) + offset.ty - size * 0.3;
-				for (let i = filledBoxes.length - 1; i >= 0; i--) {
-					const b = filledBoxes[i];
-					if (tx >= b.x1 && tx <= b.x2 && ty >= b.y1 && ty <= b.y2) {
-						const currentTextColor = concreteColor(element.getAttribute("fill"));
-						if (currentTextColor && contrastRatio(currentTextColor, b.color) < 4.2) {
-							const candidates = [themeFg, themeBg, Color("#ffffff"), Color("#111111")];
-							let best = candidates[0];
-							let bestRatio = contrastRatio(best, b.color);
-							for (const candidate of candidates.slice(1)) {
-								const ratio = contrastRatio(candidate, b.color);
-								if (ratio > bestRatio && (bestRatio < 4.5 || candidate === themeBg)) {
-									best = candidate;
-									bestRatio = ratio;
-								}
-							}
-							element.setAttribute("fill", best.rgb().string());
+		// Contrast guard for text sitting over a filled shape or directly on the canvas
+		if (tag === "text" && !mask && element.textContent?.trim()) {
+			if (record === heading && !own.has("font-weight")) {
+				element.setAttribute("font-weight", "bold");
+			}
+			const currentTextColor = concreteColor(element.getAttribute("fill"));
+			if (currentTextColor) {
+				let backdrop = themeBg;
+				const offset = filledBoxes.length ? parseSimpleTranslate(element) : undefined;
+				if (offset) {
+					const tx = (pixels(element.getAttribute("x") ?? "0", size) ?? 0) + offset.tx;
+					const ty = (pixels(element.getAttribute("y") ?? "0", size) ?? 0) + offset.ty - size * 0.3;
+					for (let i = filledBoxes.length - 1; i >= 0; i--) {
+						const b = filledBoxes[i];
+						if (tx >= b.x1 && tx <= b.x2 && ty >= b.y1 && ty <= b.y2) {
+							backdrop = b.color;
+							break;
 						}
-						break;
 					}
+				}
+				const minContrast = textRole(record) === "muted" ? 3.4 : 4.5;
+				const readable = ensureReadableTextColor(currentTextColor, backdrop, themeFg, themeBg, minContrast);
+				if (readable !== currentTextColor) {
+					element.setAttribute("fill", readable.rgb().string());
 				}
 			}
 		}
+	}
+
+	// Architectural terminal polish for Mermaid diagrams rendered by pele
+	if (hasClass(root, "pele")) {
+		polishPeleDiagram(doc, root, palette, effectiveEm);
 	}
 
 	for (const decoration of decorations) decoration.parentNode?.removeChild(decoration);

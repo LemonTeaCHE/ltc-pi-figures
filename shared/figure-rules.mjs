@@ -2,10 +2,13 @@ import { FIGURE_FONT } from "./figure-font.mjs";
 
 export const FIGURE_CORNERS = Object.freeze({ radius: 0, join: "miter", cap: "butt", edgeCurve: "stepAfter", edgeBends: "sharp" });
 
-export const STROKE_BAND = Object.freeze({ min: 1 / 24, max: 1 / 6.4 });
+export const STROKE_BAND = Object.freeze({ min: 1 / 20, max: 1 / 6.4 });
 
 export function figureFrame(em) {
-	return { padding: em * 0.4, stroke: Math.max(0.7, em / 16) };
+	return {
+		padding: Math.round(em * 0.9),
+		stroke: Math.max(1, Number((em / 14).toFixed(2))),
+	};
 }
 
 export function figureRules(em) {
@@ -14,14 +17,14 @@ export function figureRules(em) {
 	return {
 		font: FIGURE_FONT,
 		em,
-		row: em * 1.2,
-		gap: em * 0.25,
+		row: em * 1.25,
+		gap: em * 0.35,
 		pad: frame.padding,
-		columnGap: em,
+		columnGap: em * 1.15,
 		stroke: {
 			base: frame.stroke,
-			hairline: frame.stroke * 0.75,
-			heavy: frame.stroke * 1.5,
+			hairline: Number((frame.stroke * 0.8).toFixed(2)),
+			heavy: Number((frame.stroke * 1.5).toFixed(2)),
 		},
 		marker: em * 0.45,
 		tick: em * 0.25,

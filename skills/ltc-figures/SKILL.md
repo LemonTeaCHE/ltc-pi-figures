@@ -1,5 +1,5 @@
 ---
-name: tui-charts
+name: ltc-figures
 description: 在回答中用 svg 或 mermaid 代码块绘制架构图、数据图、流程图与关系图。用于解释多组件结构、流程交互、状态变化、数据对比与空间布局。
 ---
 

@@ -64,7 +64,14 @@ export function prepareDiagram(input) {
 	const modelKey = hash(JSON.stringify([source, em]));
 	let entry = touch(models, modelKey);
 	if (!entry) {
-		const config = { flowchart: { nodeSpacing: em, rankSpacing: em * 1.5, wrappingWidth: Math.min(200, em * 14), curve: FIGURE_CORNERS.edgeCurve } };
+		const config = {
+			flowchart: {
+				nodeSpacing: Math.round(em * 1.35),
+				rankSpacing: Math.round(em * 2.1),
+				wrappingWidth: Math.min(220, em * 15),
+				curve: FIGURE_CORNERS.edgeCurve,
+			},
+		};
 		const model = parse(source, { limit: 65536, maxEdges: 512, config });
 		const bytes = Buffer.byteLength(source) * 4 + 4096;
 		entry = { model, bytes };
@@ -76,8 +83,8 @@ export function prepareDiagram(input) {
 	}
 	const result = render(entry.model, {
 		measurer: { width: measure }, fontFamily: rules.font, fontFamilyMono: rules.font,
-		fontSize: em, maxWidth: width, padding: Math.max(2, rules.gap), responsive: false,
-		idPrefix: `diagram-${modelKey.slice(0, 16)}`, links: false, images: false, outputLimit: 1024 * 1024,
+		fontSize: em, maxWidth: width, padding: Math.max(6, Math.round(em * 0.55)), responsive: false,
+		idPrefix: `figure-${modelKey.slice(0, 16)}`, links: false, images: false, outputLimit: 1024 * 1024,
 	});
 	let raw = result.svg;
 	raw = sharpenEdgeBends(raw);

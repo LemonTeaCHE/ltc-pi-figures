@@ -1,6 +1,6 @@
 export const FIGURE_GUTTER_COLUMNS = 2;
 export const FIGURE_RASTER_LIMITS = Object.freeze({
-	chart: Object.freeze({ width: 8192, height: 4096, pixels: 6 * 1024 * 1024 }),
+	figure: Object.freeze({ width: 8192, height: 4096, pixels: 6 * 1024 * 1024 }),
 	crop: Object.freeze({ width: 8192, height: 8192, pixels: 4096 * 4096 }),
 });
 
@@ -23,7 +23,7 @@ export function figureViewport({ columns, cells }) {
 	return { contentWidth: Math.floor(columns), maxWidthCells, widthPx: maxWidthCells * cells.widthPx, cells: { ...cells } };
 }
 
-export function fitsFigureRaster(width, height, profile = "chart") {
+export function fitsFigureRaster(width, height, profile = "figure") {
 	const limits = FIGURE_RASTER_LIMITS[profile];
 	return !!limits && positive(width) && positive(height)
 		&& width <= limits.width && height <= limits.height && width * height <= limits.pixels;
@@ -37,7 +37,7 @@ export function figureCellBox({ widthPx, heightPx, cells, columns = Infinity, ro
 	};
 }
 
-export function figureCellCanvas(input, profile = "chart") {
+export function figureCellCanvas(input, profile = "figure") {
 	const box = figureCellBox(input);
 	if (!box || !fitsFigureRaster(input.widthPx, input.heightPx, profile)) return undefined;
 	const widthPx = Math.max(1, Math.round(box.maxWidthCells * input.cells.widthPx));

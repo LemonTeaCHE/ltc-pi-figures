@@ -35,7 +35,7 @@ export interface PreparedSvg {
 export interface ComposedSvg { prepared?: PreparedSvg; failure?: "layout" | "presentation" }
 export type FigureLayout = { kind: "diagram"; input: DiagramInput }
 	| { kind: "svg"; input: SvgInput };
-type Profile = "chart";
+type Profile = "figure";
 type Result = FigurePng | PreparedSvg | MermaidText | ComposedSvg;
 interface RasterCanvas { widthPx: number; heightPx: number }
 interface PresentationInput {
@@ -242,7 +242,7 @@ const queue = new RasterQueue();
 
 export class FigureRasterizer {
 	private readonly owner = Symbol();
-	constructor(private readonly profile: Profile = "chart") {}
+	constructor(private readonly profile: Profile = "figure") {}
 	rasterize(key: string, svg: string, widthPx: number, heightPx: number, canvas?: RasterCanvas, signal?: AbortSignal): Promise<FigurePng | null> {
 		return queue.request(this.owner, `${key}:${widthPx}x${heightPx}:${canvas?.widthPx ?? widthPx}x${canvas?.heightPx ?? heightPx}`,
 			{ profile: this.profile, svg, widthPx, heightPx, canvas }, signal) as Promise<FigurePng | null>;

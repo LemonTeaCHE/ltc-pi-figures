@@ -4,8 +4,8 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, getCellDimensions, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 import type { Config } from "../config.ts";
 import type { SessionEpoch } from "../util/epoch.ts";
-import { assistantViews, registerAssistantTransform, type AssistantView as ChartAssistant } from "../host/assistant.ts";
-import { installChartRenderHook } from "../host/transcript.ts";
+import { assistantViews, registerAssistantTransform, type AssistantView as FigureAssistant } from "../host/assistant.ts";
+import { installFigureRenderHook } from "../host/transcript.ts";
 import { markdownViews, observeMarkdown, type MarkdownToken, type MarkdownView as MarkdownLike } from "../host/markdown.ts";
 import { captureViewport } from "../host/viewport.ts";
 import { clearMermaidCache, prepareMermaidText, renderMermaidWithWidth } from "./mermaid.ts";
@@ -13,14 +13,14 @@ import { figureEmPx, figureViewport } from "../shared/figure-sizing.mjs";
 import { figureFrame } from "../shared/figure-rules.mjs";
 import { UNTITLED_FIGURE } from "../shared/figure-presentation.mjs";
 import { FigureRasterizer, type FigureLayout, type PreparedSvg } from "./figure-raster.ts";
-import { chartPalette, type ChartPalette } from "./chart-theme.ts";
+import { figurePalette, type FigurePalette } from "./figure-theme.ts";
 import { sanitizeSvg } from "./svg-sanitizer.ts";
-import { chartSize } from "./chart-image.ts";
+import { figureSize } from "./figure-image.ts";
 import { FigureResources, type FigureImageSlot, type FigureRecord } from "./figure-resources.ts";
 import { clickImageCell, figureClickAvailable, figureGeneration } from "./figure-bridge.ts";
 import { sanitizeStatus } from "../shared/text.ts";
 
-const OWNER = Symbol.for("ltc-figures.charts.controller");
+const OWNER = Symbol.for("ltc-figures.controller");
 const MAX_MESSAGES = 128;
 const MAX_SOURCE_BYTES = 256 * 1024;
 const hash = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -41,7 +41,7 @@ interface NativeRecord extends FigureRecord {
 }
 
 interface MessageState {
-	owner: ChartAssistant;
+	owner: FigureAssistant;
 	order: number;
 	records: NativeRecord[];
 	revision: number;
@@ -50,8 +50,8 @@ interface MessageState {
 	abort?: AbortController;
 }
 
-export interface ChartController {
-	normalize(component: ChartAssistant, enabled: boolean): void;
+export interface FigureController {
+	normalize(component: FigureAssistant, enabled: boolean): void;
 	apply(enabled: boolean): void;
 	reset(): void;
 	shutdown(): void;
@@ -67,8 +67,8 @@ interface Options {
 	onLoadError?(error: unknown): void;
 }
 
-export function createChartController(options: Options): ChartController {
-	const holder = globalThis as typeof globalThis & { [OWNER]?: ChartController };
+export function createFigureController(options: Options): FigureController {
+	const holder = globalThis as typeof globalThis & { [OWNER]?: FigureController };
 	holder[OWNER]?.shutdown();
 	let active = false;
 	let generation = 0;
@@ -79,8 +79,8 @@ export function createChartController(options: Options): ChartController {
 	let lastStreamDrain = 0;
 	let recordSequence = 0;
 	let messageOrder = 0;
-	let orders = new WeakMap<ChartAssistant, number>();
-	const states = new Map<ChartAssistant, MessageState>();
+	let orders = new WeakMap<FigureAssistant, number>();
+	const states = new Map<FigureAssistant, MessageState>();
 	const queued = new Set<MessageState>();
 	const diagrams = new FigureRasterizer();
 	const images = new FigureResources({
@@ -103,7 +103,7 @@ export function createChartController(options: Options): ChartController {
 		if (current?.terminal === tui.terminal && current.mode === tui.mode) images.setHidden(tui.hasOverlay());
 	};
 
-	const release = (owner: ChartAssistant): void => {
+	const release = (owner: FigureAssistant): void => {
 		const state = states.get(owner);
 		if (!state) return;
 		captureViewport();
@@ -136,7 +136,7 @@ export function createChartController(options: Options): ChartController {
 		cellHeightPx: number;
 		paddingX: number;
 		images: ReturnType<typeof getCapabilities>["images"];
-		palette: ChartPalette | null;
+		palette: FigurePalette | null;
 		geometry: string;
 	} | undefined;
 
@@ -213,7 +213,7 @@ export function createChartController(options: Options): ChartController {
 				record.width = Math.max(1, width - native.paddingX * 2);
 				const viewport = figureViewport({ columns: record.width, cells });
 				const images = getCapabilities().images;
-				const palette = theme ? chartPalette(theme) : null;
+				const palette = theme ? figurePalette(theme) : null;
 				if (
 					!geometryCache || geometryCache.widthPx !== viewport?.widthPx ||
 					geometryCache.cellWidthPx !== cells.widthPx ||
@@ -277,7 +277,7 @@ export function createChartController(options: Options): ChartController {
 		return figure ? [figure] : [];
 	});
 
-	const prepareFigures = async (state: MessageState, palette: ChartPalette, valid: () => boolean, signal: AbortSignal): Promise<void> => {
+	const prepareFigures = async (state: MessageState, palette: FigurePalette, valid: () => boolean, signal: AbortSignal): Promise<void> => {
 		for (const record of state.records) {
 			if (!valid()) return;
 			record.errors.clear();
@@ -333,7 +333,7 @@ export function createChartController(options: Options): ChartController {
 						if (!presented) throw new Error("Figure presentation could not be prepared within the process limits.");
 						const svg = sanitizeSvg(presented.svg);
 						if (!svg) throw new Error("Generated SVG is invalid or exceeds the 2 MiB limit.");
-						const size = chartSize({ columns: record.width, cells, natural: presented });
+						const size = figureSize({ columns: record.width, cells, natural: presented });
 						if (!size) throw new Error("Figure exceeds the readable raster budget; split the content into smaller figures.");
 						const mounted = await images.mount(record, id, state.order, {
 							preparation, key: hash(JSON.stringify(["figure", svg, size.rasterWidthPx, size.rasterHeightPx])),
@@ -363,7 +363,7 @@ export function createChartController(options: Options): ChartController {
 		if (!theme) return;
 		const cfg = options.config();
 		if (!cfg.mermaid.enabled && !cfg.svg.enabled) return;
-		const palette = chartPalette(theme);
+		const palette = figurePalette(theme);
 		await prepareFigures(state, palette, valid, controller.signal);
 		if (!valid()) return;
 		for (const record of state.records) record.preparedGeometry = record.geometry;
@@ -402,7 +402,7 @@ export function createChartController(options: Options): ChartController {
 		clearMermaidCache();
 	};
 
-	const controller: ChartController = {
+	const controller: FigureController = {
 		normalize(owner, enabled) {
 			const cfg = options.config();
 			const anyOn = cfg.mermaid.enabled || cfg.svg.enabled;
@@ -449,7 +449,7 @@ export function createChartController(options: Options): ChartController {
 			active = true;
 			for (const view of assistantViews(options.tui())) controller.normalize(view, true);
 			for (const state of states.values()) for (const record of state.records) record.invalidate();
-			installChartRenderHook((self: TUI, args, original) => {
+			installFigureRenderHook((self: TUI, args, original) => {
 				try { if (active) syncVisibility(self); }
 				catch { return original.apply(self, args); }
 				return original.apply(self, args);
@@ -462,7 +462,7 @@ export function createChartController(options: Options): ChartController {
 			signature = "";
 			if (holder[OWNER] === controller) {
 				delete holder[OWNER];
-				installChartRenderHook((self, args, original) => original.apply(self, args));
+				installFigureRenderHook((self, args, original) => original.apply(self, args));
 			}
 		},
 	};
