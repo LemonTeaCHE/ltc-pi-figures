@@ -8,7 +8,7 @@ Pi 终端风格图形渲染插件，支持直接渲染 `svg` 与 `mermaid` 代�
 
 ```bash
 npm install --omit=dev --legacy-peer-deps
-pi install ./packages/ltc-figures
+pi install .
 ```
 
 修改后执行 `/reload` 生效。
