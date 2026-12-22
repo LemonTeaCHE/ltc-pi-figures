@@ -32,6 +32,7 @@ export interface PreparedSvg {
 	height: number;
 	textEmPx?: number;
 	title: string;
+	badge?: string;
 }
 export interface ComposedSvg { prepared?: PreparedSvg; failure?: "layout" | "presentation" }
 export type FigureLayout = { kind: "diagram"; input: DiagramInput }

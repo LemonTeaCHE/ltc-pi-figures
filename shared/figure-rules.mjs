@@ -7,7 +7,7 @@ export const STROKE_BAND = Object.freeze({ min: 1 / 20, max: 1 / 6.4 });
 export function figureFrame(em) {
 	return {
 		padding: Math.round(em * 0.9),
-		stroke: Math.max(1, Number((em / 14).toFixed(2))),
+		stroke: Math.max(1, Math.round(em / 14)),
 	};
 }
 

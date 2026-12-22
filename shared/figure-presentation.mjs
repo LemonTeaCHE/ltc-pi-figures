@@ -1,10 +1,20 @@
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { FIGURE_FONT } from "./figure-font.mjs";
 import { figureFrame } from "./figure-rules.mjs";
 import { fitsFigureRaster, FIGURE_BUDGET, FIGURE_RASTER_LIMITS } from "./figure-sizing.mjs";
 
 export const UNTITLED_FIGURE = "SVG";
 
 const NS = "http://www.w3.org/2000/svg";
+
+function estimateMonoWidth(text, fontSize) {
+	let units = 0;
+	for (const char of text) {
+		const code = char.codePointAt(0) ?? 0;
+		units += code > 0xff ? 1.05 : 0.62;
+	}
+	return Math.ceil(units * fontSize);
+}
 
 export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 	if (typeof natural.svg !== "string" || Buffer.byteLength(natural.svg) > FIGURE_BUDGET.svgBytes
@@ -14,14 +24,33 @@ export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 	if (!(Number.isFinite(scale) && scale > 0)) throw new Error("Invalid figure text scale.");
 	const { padding, stroke } = figureFrame(em);
 	const contentWidth = Math.ceil(natural.width * scale), contentHeight = Math.ceil(natural.height * scale);
+	const rawBadge = typeof natural.badge === "string" && natural.badge.trim() ? natural.badge.trim().slice(0, 28) : UNTITLED_FIGURE;
+	const tagSize = Math.max(9, Math.round(em * 0.64));
+	const inset = stroke / 2;
+	const wantsFrame = options.frame !== false;
+
 	let padX = padding, padY = padding;
 	if (fitsFigureRaster(contentWidth, contentHeight)) {
 		padX = Math.min(padding, Math.max(0, (FIGURE_RASTER_LIMITS.figure.width - contentWidth) / 2));
 		padY = Math.min(padding, Math.max(0, (FIGURE_RASTER_LIMITS.figure.height - contentHeight) / 2));
 		if (!fitsFigureRaster(Math.ceil(contentWidth + padX * 2), Math.ceil(contentHeight + padY * 2))) padX = padY = 0;
 	}
+
 	const width = Math.ceil(natural.width * scale + padX * 2);
-	const height = Math.ceil(natural.height * scale + padY * 2);
+	const armBase = Math.min(Math.round(em * 0.52), Math.floor(Math.min(width, contentHeight + padY * 2) * 0.12));
+	const dotSize = Math.max(4, Math.round(tagSize * 0.44));
+	const tagGap = Math.max(4, Math.round(tagSize * 0.42));
+	const tagPadX = Math.max(6, Math.round(tagSize * 0.65));
+	const tagTextW = estimateMonoWidth(rawBadge, tagSize);
+	const tagBoxW = tagPadX * 2 + dotSize + tagGap + tagTextW;
+	const tagBoxH = Math.max(16, Math.round(tagSize * 1.55));
+	const showBadge = wantsFrame && padY >= Math.round(em * 0.5) && tagBoxW + Math.max(4, armBase) + 12 < width;
+
+	let padTop = showBadge ? Math.max(padY, Math.round(tagBoxH + em * 0.55)) : padY;
+	if (showBadge && !fitsFigureRaster(width, Math.ceil(natural.height * scale + padTop + padY))) {
+		padTop = padY;
+	}
+	const height = Math.ceil(natural.height * scale + padTop + padY);
 	const doc = new DOMParser({ onError: () => { throw new Error("Invalid figure SVG."); } }).parseFromString(natural.svg, "image/svg+xml");
 	const source = doc.documentElement;
 	if (source?.localName !== "svg") throw new Error("Expected a figure SVG.");
@@ -33,9 +62,9 @@ export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 	const root = element("svg", { width, height, viewBox: `0 0 ${width} ${height}` });
 	source.setAttribute("width", String(natural.width)); source.setAttribute("height", String(natural.height));
 	source.setAttribute("x", "0"); source.setAttribute("y", "0");
-	const content = element("g", { transform: `translate(${padX} ${padY}) scale(${scale})`, "data-figure-role": "content" });
+	const content = element("g", { transform: `translate(${padX} ${padTop}) scale(${scale})`, "data-figure-role": "content" });
 	doc.replaceChild(root, source);
-	if (options.frame !== false) {
+	if (wantsFrame) {
 		root.appendChild(element("rect", {
 			x: 0, y: 0, width, height,
 			fill: palette.bg, stroke: "none", "data-figure-role": "canvas",
@@ -43,16 +72,57 @@ export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 	}
 	content.appendChild(source);
 	root.appendChild(content);
-	if (options.frame !== false) {
-		const inset = stroke / 2;
+	if (wantsFrame) {
+		const right = width - inset;
+		const bottom = height - inset;
+		if (showBadge) {
+			const tagGroup = element("g", { "data-figure-role": "frame-badge" });
+			const tabRight = inset + tagBoxW;
+			const tabBottom = inset + tagBoxH;
+			tagGroup.appendChild(element("rect", {
+				x: inset,
+				y: inset,
+				width: tagBoxW,
+				height: tagBoxH,
+				fill: palette.panel ?? palette.surface ?? palette.bg,
+				stroke: "none",
+				"shape-rendering": "crispEdges",
+			}));
+			tagGroup.appendChild(element("path", {
+				d: `M${inset},${tabBottom} H${tabRight} V${inset}`,
+				fill: "none",
+				stroke: palette.frame,
+				"stroke-width": stroke,
+				"shape-rendering": "crispEdges",
+			}));
+			tagGroup.appendChild(element("rect", {
+				x: inset + tagPadX,
+				y: Math.round(inset + (tagBoxH - dotSize) / 2),
+				width: dotSize,
+				height: dotSize,
+				fill: palette.accent,
+				stroke: "none",
+				"shape-rendering": "crispEdges",
+			}));
+			const label = element("text", {
+				x: inset + tagPadX + dotSize + tagGap,
+				y: Number((inset + tagBoxH / 2 + tagSize * 0.34).toFixed(2)),
+				fill: palette.muted,
+				"font-family": FIGURE_FONT,
+				"font-size": tagSize,
+				"font-weight": "bold",
+			});
+			label.appendChild(doc.createTextNode(rawBadge));
+			tagGroup.appendChild(label);
+			root.appendChild(tagGroup);
+		}
 		root.appendChild(element("rect", {
 			x: inset, y: inset, width: Math.max(0, width - stroke), height: Math.max(0, height - stroke),
-			fill: "none", stroke: palette.frame, "stroke-width": stroke, "data-figure-role": "frame",
+			fill: "none", stroke: palette.frame, "stroke-width": stroke,
+			"shape-rendering": "crispEdges", "data-figure-role": "frame",
 		}));
 		const arm = Math.min(Math.round(em * 0.52), Math.floor(Math.min(width, height) * 0.12));
 		if (arm >= 4) {
-			const right = width - inset;
-			const bottom = height - inset;
 			const corners = [
 				`M${inset},${inset + arm} V${inset} H${inset + arm}`,
 				`M${right - arm},${inset} H${right} V${inset + arm}`,
@@ -63,9 +133,10 @@ export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 				d: corners,
 				fill: "none",
 				stroke: palette.frameCorner ?? palette.axis ?? palette.frame,
-				"stroke-width": Number((stroke * 1.15).toFixed(2)),
+				"stroke-width": stroke,
 				"stroke-linecap": "square",
 				"stroke-linejoin": "miter",
+				"shape-rendering": "crispEdges",
 				"data-figure-role": "frame-corners",
 			}));
 		}

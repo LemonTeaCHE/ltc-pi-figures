@@ -335,25 +335,39 @@ function concreteColor(value) {
 	}
 }
 
+function clamp(value, min, max) {
+	return Math.max(min, Math.min(max, value));
+}
+
+function circularHueDistance(h1, h2) {
+	const diff = Math.abs((((h1 - h2) % 360) + 360) % 360);
+	return Math.min(diff, 360 - diff);
+}
+
+function shiftHueToward(fromHue, toHue, maxDelta) {
+	let delta = (((toHue - fromHue) % 360) + 540) % 360 - 180;
+	if (Math.abs(delta) > maxDelta) delta = Math.sign(delta) * maxDelta;
+	return (fromHue + delta + 360) % 360;
+}
+
 function isNeutralColor(color) {
 	const [r, g, b] = color.rgb().array();
 	const chroma = Math.max(r, g, b) - Math.min(r, g, b);
 	const sat = color.saturationl();
 	const lum = color.lightness();
-	if (chroma < 8 || sat < 18) return true;
-	if (lum >= 84 && sat >= 55 && chroma >= 10) return false;
-	if (lum <= 24 && sat >= 45 && chroma >= 36) return false;
-	if (chroma < 30 || sat < 34) return true;
-	if (lum < 22 && sat < 45) return true;
-	if (lum > 90 && sat < 55) return true;
+	const hue = color.hue();
+	if (chroma < 10 || sat < 16) return true;
+	if (hue >= 200 && hue <= 238 && sat < 35 && chroma < 38) return true;
+	if ((lum > 92 || lum < 12) && sat < 50 && chroma < 28) return true;
 	return false;
 }
 
-function isTintedFill(color, sourceIsDark) {
-	const alpha = color.alpha();
-	if (alpha < 0.35) return true;
+function isCanvasBackgroundColor(color) {
+	if (isNeutralColor(color)) return true;
+	const [r, g, b] = color.rgb().array();
+	const chroma = Math.max(r, g, b) - Math.min(r, g, b);
 	const lum = color.lightness();
-	return sourceIsDark ? lum <= 28 : lum >= 78;
+	return (lum >= 90 || lum <= 18) && chroma <= 36;
 }
 
 function relativeLuminance(color) {
@@ -364,6 +378,15 @@ function relativeLuminance(color) {
 	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function cieLightness(color) {
+	const y = relativeLuminance(color);
+	return y <= 0.008856 ? y * 903.3 : 116 * Math.cbrt(y) - 16;
+}
+
+function lightnessMetric(color) {
+	return 0.65 * color.lightness() + 0.35 * cieLightness(color);
+}
+
 function contrastRatio(a, b) {
 	const la = relativeLuminance(a);
 	const lb = relativeLuminance(b);
@@ -371,7 +394,19 @@ function contrastRatio(a, b) {
 }
 
 function mixHex(baseHex, tintHex, weight) {
-	return Color(baseHex).mix(Color(tintHex), Math.max(0, Math.min(1, weight))).hex();
+	return Color(baseHex).mix(Color(tintHex), clamp(weight, 0, 1)).hex();
+}
+
+function ensureContrastAgainst(color, background, minContrast = 3.2) {
+	if (contrastRatio(color, background) >= minContrast) return color;
+	const bgIsDark = relativeLuminance(background) < 0.25;
+	const [h, s, l] = color.hsl().array();
+	for (let step = 4; step <= 64; step += 4) {
+		const nextL = bgIsDark ? Math.min(90, l + step) : Math.max(16, l - step);
+		const candidate = Color.hsl(h, s, nextL);
+		if (contrastRatio(candidate, background) >= minContrast) return candidate;
+	}
+	return color;
 }
 
 function ensureReadableTextColor(color, background, themeFg, themeBg, minContrast = 4.5) {
@@ -379,8 +414,8 @@ function ensureReadableTextColor(color, background, themeFg, themeBg, minContras
 	const bgIsDark = relativeLuminance(background) < 0.25;
 	if (color.saturationl() >= 18) {
 		const [h, s, l] = color.hsl().array();
-		for (const delta of [8, 16, 24, 34, 44]) {
-			const nextL = bgIsDark ? Math.min(92, l + delta) : Math.max(14, l - delta);
+		for (const delta of [6, 12, 18, 26, 34, 42, 52, 62, 72]) {
+			const nextL = bgIsDark ? Math.min(93, l + delta) : Math.max(12, l - delta);
 			const adjusted = Color.hsl(h, Math.min(100, s), nextL);
 			if (contrastRatio(adjusted, background) >= minContrast) return adjusted;
 		}
@@ -398,14 +433,66 @@ function ensureReadableTextColor(color, background, themeFg, themeBg, minContras
 	return best;
 }
 
-function hueFamily(hue) {
-	const normalized = ((hue % 360) + 360) % 360;
-	if (normalized >= 335 || normalized <= 18) return "red";
-	if (normalized <= 68) return "amber";
-	if (normalized <= 165) return "green";
-	if (normalized <= 205) return "cyan";
-	if (normalized <= 255) return "blue";
-	return "violet";
+function median(values, fallback) {
+	if (!values.length) return fallback;
+	const sorted = [...values].sort((a, b) => a - b);
+	const mid = Math.floor(sorted.length / 2);
+	return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function parseOpacity(value, fallback = 1) {
+	if (typeof value !== "string") return fallback;
+	const text = value.trim();
+	if (!text) return fallback;
+	const num = text.endsWith("%") ? Number.parseFloat(text) / 100 : Number(text);
+	return Number.isFinite(num) ? clamp(num, 0, 1) : fallback;
+}
+
+function parseClosedPathBounds(d) {
+	if (typeof d !== "string" || !/[zZ]\s*$/.test(d)) return undefined;
+	const commands = d.match(/[a-zA-Z][^a-zA-Z]*/g);
+	if (!commands?.length) return undefined;
+	let cx = 0, cy = 0;
+	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+	const include = (x, y) => {
+		if (Number.isFinite(x) && Number.isFinite(y)) {
+			if (x < minX) minX = x;
+			if (y < minY) minY = y;
+			if (x > maxX) maxX = x;
+			if (y > maxY) maxY = y;
+		}
+	};
+	for (const part of commands) {
+		const cmd = part[0];
+		const nums = part.slice(1).match(/[+\-]?(?:\d*\.\d+|\d+)(?:e[+\-]?\d+)?/gi)?.map(Number) ?? [];
+		if (cmd === "M" || cmd === "L" || cmd === "T") {
+			for (let i = 0; i + 1 < nums.length; i += 2) { cx = nums[i]; cy = nums[i + 1]; include(cx, cy); }
+		} else if (cmd === "m" || cmd === "l" || cmd === "t") {
+			for (let i = 0; i + 1 < nums.length; i += 2) { cx += nums[i]; cy += nums[i + 1]; include(cx, cy); }
+		} else if (cmd === "H") {
+			for (const x of nums) { cx = x; include(cx, cy); }
+		} else if (cmd === "h") {
+			for (const dx of nums) { cx += dx; include(cx, cy); }
+		} else if (cmd === "V") {
+			for (const y of nums) { cy = y; include(cx, cy); }
+		} else if (cmd === "v") {
+			for (const dy of nums) { cy += dy; include(cx, cy); }
+		} else if (cmd === "C") {
+			for (let i = 0; i + 5 < nums.length; i += 6) { cx = nums[i + 4]; cy = nums[i + 5]; include(cx, cy); }
+		} else if (cmd === "c") {
+			for (let i = 0; i + 5 < nums.length; i += 6) { cx += nums[i + 4]; cy += nums[i + 5]; include(cx, cy); }
+		} else if (cmd === "Q" || cmd === "S") {
+			for (let i = 0; i + 3 < nums.length; i += 4) { cx = nums[i + 2]; cy = nums[i + 3]; include(cx, cy); }
+		} else if (cmd === "q" || cmd === "s") {
+			for (let i = 0; i + 3 < nums.length; i += 4) { cx += nums[i + 2]; cy += nums[i + 3]; include(cx, cy); }
+		} else if (cmd === "A") {
+			for (let i = 0; i + 6 < nums.length; i += 7) { cx = nums[i + 5]; cy = nums[i + 6]; include(cx, cy); }
+		} else if (cmd === "a") {
+			for (let i = 0; i + 6 < nums.length; i += 7) { cx += nums[i + 5]; cy += nums[i + 6]; include(cx, cy); }
+		}
+	}
+	if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) return undefined;
+	return { x1: minX, y1: minY, x2: maxX, y2: maxY };
 }
 
 function themeVariables(palette) {
@@ -498,6 +585,149 @@ function inferBodyTextEm(records) {
 	return Math.max(8, Math.min(48, samples[0].size));
 }
 
+function orthogonalizeEdgePath(d) {
+	if (typeof d !== "string" || !/[CQAScqas]/.test(d)) return d;
+	const tokens = d.match(/[a-zA-Z]|[+\-]?(?:\d*\.\d+|\d+)(?:e[+\-]?\d+)?/gi);
+	if (!tokens?.length) return d;
+	const out = [];
+	let i = 0;
+	let cmd = "";
+	let cx = 0, cy = 0;
+	let sx = 0, sy = 0;
+	let prevDir = "";
+	const fmt = n => Number(n.toFixed(2));
+	const nextNum = () => Number(tokens[i++]);
+	const emitLine = (x, y) => {
+		const dx = Math.abs(x - cx);
+		const dy = Math.abs(y - cy);
+		if (dx < 0.05 && dy < 0.05) return;
+		if (dx < 0.05) prevDir = "v";
+		else if (dy < 0.05) prevDir = "h";
+		out.push(`L${fmt(x)},${fmt(y)}`);
+		cx = x;
+		cy = y;
+	};
+	while (i < tokens.length) {
+		if (/^[a-zA-Z]$/.test(tokens[i])) {
+			cmd = tokens[i++];
+			if (cmd === "Z" || cmd === "z") {
+				out.push("Z");
+				cx = sx;
+				cy = sy;
+				continue;
+			}
+		}
+		if (cmd === "M" || cmd === "m") {
+			let x = nextNum(), y = nextNum();
+			if (!Number.isFinite(x) || !Number.isFinite(y)) return d;
+			if (cmd === "m") { x += cx; y += cy; }
+			out.push(`M${fmt(x)},${fmt(y)}`);
+			cx = sx = x;
+			cy = sy = y;
+			prevDir = "";
+			cmd = cmd === "M" ? "L" : "l";
+		} else if (cmd === "L" || cmd === "l") {
+			let x = nextNum(), y = nextNum();
+			if (!Number.isFinite(x) || !Number.isFinite(y)) return d;
+			if (cmd === "l") { x += cx; y += cy; }
+			emitLine(x, y);
+		} else if (cmd === "H" || cmd === "h") {
+			let x = nextNum();
+			if (!Number.isFinite(x)) return d;
+			if (cmd === "h") x += cx;
+			emitLine(x, cy);
+		} else if (cmd === "V" || cmd === "v") {
+			let y = nextNum();
+			if (!Number.isFinite(y)) return d;
+			if (cmd === "v") y += cy;
+			emitLine(cx, y);
+		} else if (cmd === "Q" || cmd === "q") {
+			let qx = nextNum(), qy = nextNum(), x = nextNum(), y = nextNum();
+			if (![qx, qy, x, y].every(Number.isFinite)) return d;
+			if (cmd === "q") { qx += cx; qy += cy; x += cx; y += cy; }
+			emitLine(qx, qy);
+			emitLine(x, y);
+		} else if (cmd === "C" || cmd === "c") {
+			let c1x = nextNum(), c1y = nextNum(), c2x = nextNum(), c2y = nextNum(), x = nextNum(), y = nextNum();
+			if (![c1x, c1y, c2x, c2y, x, y].every(Number.isFinite)) return d;
+			if (cmd === "c") {
+				c1x += cx; c1y += cy; c2x += cx; c2y += cy; x += cx; y += cy;
+			}
+			const verticalEnds = Math.abs(c1x - cx) <= 1.5 && Math.abs(c2x - x) <= 1.5;
+			const horizontalEnds = Math.abs(c1y - cy) <= 1.5 && Math.abs(c2y - y) <= 1.5;
+			if (verticalEnds && !horizontalEnds) {
+				const midY = (c1y + c2y) / 2;
+				emitLine(cx, midY);
+				emitLine(x, midY);
+				emitLine(x, y);
+			} else if (horizontalEnds && !verticalEnds) {
+				const midX = (c1x + c2x) / 2;
+				emitLine(midX, cy);
+				emitLine(midX, y);
+				emitLine(x, y);
+			} else if (Math.abs(x - cx) >= Math.abs(y - cy)) {
+				const midX = (cx + x) / 2;
+				emitLine(midX, cy);
+				emitLine(midX, y);
+				emitLine(x, y);
+			} else {
+				const midY = (cy + y) / 2;
+				emitLine(cx, midY);
+				emitLine(x, midY);
+				emitLine(x, y);
+			}
+		} else if (cmd === "A" || cmd === "a") {
+			const rx = nextNum(), ry = nextNum(), rot = nextNum(), large = nextNum(), sweep = nextNum();
+			let x = nextNum(), y = nextNum();
+			if (![rx, ry, rot, large, sweep, x, y].every(Number.isFinite)) return d;
+			if (cmd === "a") { x += cx; y += cy; }
+			if (prevDir === "v") {
+				emitLine(cx, y);
+				emitLine(x, y);
+			} else {
+				emitLine(x, cy);
+				emitLine(x, y);
+			}
+		} else {
+			return d;
+		}
+	}
+	return out.join("");
+}
+
+function isOrthogonalPath(d) {
+	if (typeof d !== "string" || /[CQASTcqast]/.test(d)) return false;
+	const tokens = d.match(/[a-zA-Z]|[+\-]?(?:\d*\.\d+|\d+)(?:e[+\-]?\d+)?/gi);
+	if (!tokens?.length) return false;
+	let i = 0, cmd = "", cx = 0, cy = 0;
+	while (i < tokens.length) {
+		if (/^[a-zA-Z]$/.test(tokens[i])) {
+			cmd = tokens[i++];
+			if (cmd === "Z" || cmd === "z") continue;
+		}
+		if (cmd === "M" || cmd === "m") {
+			let x = Number(tokens[i++]), y = Number(tokens[i++]);
+			if (cmd === "m") { x += cx; y += cy; }
+			cx = x; cy = y;
+			cmd = cmd === "M" ? "L" : "l";
+		} else if (cmd === "L" || cmd === "l") {
+			let x = Number(tokens[i++]), y = Number(tokens[i++]);
+			if (cmd === "l") { x += cx; y += cy; }
+			if (Math.abs(x - cx) > 0.5 && Math.abs(y - cy) > 0.5) return false;
+			cx = x; cy = y;
+		} else if (cmd === "H" || cmd === "h") {
+			const x = Number(tokens[i++]);
+			cx = cmd === "h" ? cx + x : x;
+		} else if (cmd === "V" || cmd === "v") {
+			const y = Number(tokens[i++]);
+			cy = cmd === "v" ? cy + y : y;
+		} else {
+			return false;
+		}
+	}
+	return true;
+}
+
 function polishPeleDiagram(doc, root, palette, em) {
 	const classList = element => (element.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
 	const isClass = (element, name) => classList(element).includes(name);
@@ -511,8 +741,8 @@ function polishPeleDiagram(doc, root, palette, em) {
 		return Number.isFinite(value) ? value : undefined;
 	};
 
-	const baseStroke = Math.max(1, Number((em / 14).toFixed(2)));
-	const hairline = Number((baseStroke * 0.85).toFixed(2));
+	const baseStroke = Math.max(1, Math.round(em / 14));
+	const hairline = Math.max(1, baseStroke);
 	const accentStroke = Number((baseStroke * 1.15).toFixed(2));
 	const accentSurface = palette.accentSurface ?? mixHex(palette.bg, palette.accent, 0.12);
 	const accentBorder = palette.accentBorder ?? palette.accent;
@@ -538,10 +768,25 @@ function polishPeleDiagram(doc, root, palette, em) {
 	for (const element of Array.from(root.getElementsByTagName("*"))) {
 		const tag = element.localName;
 
+		// Orthogonalize all curved Mermaid connector paths (class, ER, state, mindmap, flowchart, sequence self-calls)
+		if (tag === "path" && !isClass(element, "pele-marker")) {
+			const isEdgePath = isClass(element, "pele-edge")
+				|| (element.parentNode?.nodeType === 1 && (isClass(element.parentNode, "pele-edge") || isClass(element.parentNode, "pele-edges")));
+			if (isEdgePath) {
+				const rawD = element.getAttribute("d");
+				if (rawD) {
+					const sharpD = FIGURE_CORNERS.edgeBends === "sharp" ? orthogonalizeEdgePath(rawD) : rawD;
+					if (sharpD !== rawD) element.setAttribute("d", sharpD);
+					if (isOrthogonalPath(sharpD)) element.setAttribute("shape-rendering", "crispEdges");
+				}
+			}
+		}
+
 		if (tag === "path" && isClass(element, "pele-lifeline")) {
 			element.setAttribute("stroke", palette.rule);
 			element.setAttribute("stroke-dasharray", "4 4");
 			element.setAttribute("stroke-width", String(hairline));
+			element.setAttribute("shape-rendering", "crispEdges");
 			continue;
 		}
 
@@ -562,9 +807,140 @@ function polishPeleDiagram(doc, root, palette, em) {
 				rect.setAttribute("stroke", palette.rule);
 				rect.setAttribute("stroke-dasharray", "4 3");
 				rect.setAttribute("stroke-width", String(baseStroke));
+				const x = numAttr(rect, "x");
+				const y = numAttr(rect, "y");
+				const h = numAttr(rect, "height");
+				if (x !== undefined && y !== undefined && h && h >= 20) {
+					const tickW = Math.max(2, Number((em * 0.16).toFixed(2)));
+					const tickH = Math.min(Math.round(em * 1.15), Math.floor(h * 0.35));
+					const cornerBar = makeEl("rect", {
+						x, y, width: tickW, height: tickH,
+						fill: accentBorder, stroke: "none", "shape-rendering": "crispEdges",
+					});
+					element.insertBefore(cornerBar, rect.nextSibling);
+				}
 			}
 			for (const text of children(element).filter(child => child.nodeType === 1 && child.localName === "text")) {
 				text.setAttribute("fill", palette.muted);
+				text.setAttribute("font-weight", "bold");
+			}
+		} else if (isClass(element, "pele-shape-rect") || isClass(element, "pele-state")) {
+			const rect = children(element).find(child => child.nodeType === 1 && child.localName === "rect");
+			if (rect) {
+				rect.setAttribute("fill", palette.surface);
+				rect.setAttribute("stroke", borderStrong);
+				rect.setAttribute("stroke-width", String(baseStroke));
+				if (isClass(element, "pele-state")) {
+					const x = numAttr(rect, "x");
+					const y = numAttr(rect, "y");
+					const h = numAttr(rect, "height");
+					if (x !== undefined && y !== undefined && h && h >= 12) {
+						const railW = Math.max(2, Number((em * 0.16).toFixed(2)));
+						const rail = makeEl("rect", {
+							x, y, width: railW, height: h,
+							fill: accentBorder, stroke: "none", "shape-rendering": "crispEdges",
+						});
+						element.insertBefore(rail, rect.nextSibling);
+					}
+				}
+			}
+		} else if (isClass(element, "pele-frame")) {
+			const rects = children(element).filter(child => child.nodeType === 1 && child.localName === "rect");
+			const paths = children(element).filter(child => child.nodeType === 1 && child.localName === "path");
+			const outer = rects[0];
+			if (outer) {
+				outer.setAttribute("fill", "none");
+				outer.setAttribute("stroke", palette.rule);
+				outer.setAttribute("stroke-dasharray", "4 3");
+				outer.setAttribute("stroke-width", String(baseStroke));
+			}
+			for (const path of paths) {
+				path.setAttribute("stroke", palette.rule);
+				path.setAttribute("stroke-dasharray", "3 3");
+				path.setAttribute("stroke-width", String(hairline));
+			}
+			const kindBadge = rects.find((r, idx) => idx > 0 && r.getAttribute("fill") !== palette.bg && r.getAttribute("stroke") !== "none");
+			if (kindBadge) {
+				kindBadge.setAttribute("fill", accentSurface);
+				kindBadge.setAttribute("stroke", accentBorder);
+				kindBadge.setAttribute("stroke-width", String(hairline));
+			}
+			for (const text of children(element).filter(child => child.nodeType === 1 && child.localName === "text")) {
+				if (isClass(text, "pele-frame-kind")) {
+					text.setAttribute("fill", palette.accent);
+					text.setAttribute("font-weight", "bold");
+				} else if (isClass(text, "pele-frame-label")) {
+					text.setAttribute("fill", palette.muted);
+				}
+			}
+		} else if (isClass(element, "pele-note")) {
+			const rect = children(element).find(child => child.nodeType === 1 && child.localName === "rect");
+			if (rect) {
+				rect.setAttribute("fill", palette.panel);
+				rect.setAttribute("stroke", palette.border);
+				rect.setAttribute("stroke-width", String(hairline));
+				const x = numAttr(rect, "x");
+				const y = numAttr(rect, "y");
+				const h = numAttr(rect, "height");
+				if (x !== undefined && y !== undefined && h && h >= 10) {
+					const barW = Math.max(2, Number((em * 0.16).toFixed(2)));
+					const bar = makeEl("rect", {
+						x, y, width: barW, height: h,
+						fill: palette.warning ?? palette.accent, stroke: "none", "shape-rendering": "crispEdges",
+					});
+					element.insertBefore(bar, rect.nextSibling);
+				}
+			}
+		} else if (isClass(element, "pele-root")) {
+			const shape = children(element).find(child => child.nodeType === 1 && ["rect", "circle", "ellipse", "polygon"].includes(child.localName));
+			if (shape) {
+				if (shape.localName === "circle") {
+					const r = numAttr(shape, "r");
+					const cx = numAttr(shape, "cx") ?? 0;
+					const cy = numAttr(shape, "cy") ?? 0;
+					if (r && r > 0) {
+						const halfH = Math.min(r, Math.max(Math.round(em * 1.45), Math.round(r * 0.56)));
+						const box = makeEl("rect", {
+							x: Number((cx - r).toFixed(2)),
+							y: Number((cy - halfH).toFixed(2)),
+							width: Number((r * 2).toFixed(2)),
+							height: Number((halfH * 2).toFixed(2)),
+							fill: accentSurface,
+							stroke: accentBorder,
+							"stroke-width": String(accentStroke),
+							"shape-rendering": "crispEdges",
+						});
+						const capW = Math.max(2, Number((em * 0.16).toFixed(2)));
+						const leftCap = makeEl("rect", {
+							x: Number((cx - r).toFixed(2)),
+							y: Number((cy - halfH).toFixed(2)),
+							width: capW,
+							height: Number((halfH * 2).toFixed(2)),
+							fill: palette.accent,
+							stroke: "none",
+							"shape-rendering": "crispEdges",
+						});
+						const rightCap = makeEl("rect", {
+							x: Number((cx + r - capW).toFixed(2)),
+							y: Number((cy - halfH).toFixed(2)),
+							width: capW,
+							height: Number((halfH * 2).toFixed(2)),
+							fill: palette.accent,
+							stroke: "none",
+							"shape-rendering": "crispEdges",
+						});
+						element.replaceChild(box, shape);
+						element.insertBefore(leftCap, box.nextSibling);
+						element.insertBefore(rightCap, leftCap.nextSibling);
+					}
+				} else {
+					shape.setAttribute("fill", accentSurface);
+					shape.setAttribute("stroke", palette.accent);
+					shape.setAttribute("stroke-width", String(accentStroke));
+				}
+			}
+			for (const text of children(element).filter(child => child.nodeType === 1 && child.localName === "text")) {
+				text.setAttribute("fill", palette.fg);
 				text.setAttribute("font-weight", "bold");
 			}
 		} else if (isClass(element, "pele-shape-diam")) {
@@ -693,8 +1069,8 @@ function polishPeleDiagram(doc, root, palette, em) {
 				const w = numAttr(rect, "width");
 				const h = numAttr(rect, "height");
 				if (x !== undefined && y !== undefined && w && h) {
-					const padX = 4;
-					const padY = 1.5;
+					const padX = Math.max(3, Number((em * 0.28).toFixed(1)));
+					const padY = Math.max(1.5, Number((em * 0.12).toFixed(1)));
 					rect.setAttribute("x", String(x - padX));
 					rect.setAttribute("y", String(y - padY));
 					rect.setAttribute("width", String(w + padX * 2));
@@ -804,8 +1180,10 @@ export function terminalSvg(source, palette, options = {}) {
 		const size = rawSize && Number.isFinite(rawSize) && rawSize > 0 ? Math.min(4096, rawSize) : parentSize;
 		computed.set("font-size", String(size));
 		if (/^currentcolor$/i.test(computed.get("color") ?? "")) computed.set("color", parent?.computed.get("color") ?? "black");
+		const ownOpacity = parseOpacity(computed.get("opacity"), 1);
+		const effectiveOpacity = (parent?.effectiveOpacity ?? 1) * ownOpacity;
 
-		const record = { element, tag, computed, variables, size, own };
+		const record = { element, tag, computed, variables, size, own, effectiveOpacity };
 		records.push(record);
 		for (const child of children(element)) if (child.nodeType === 1) visit(child, record, depth + 1);
 	};
@@ -858,7 +1236,7 @@ export function terminalSvg(source, palette, options = {}) {
 			const fillVal = record.computed.get("fill") ?? "black";
 			if (!/^(none|transparent)$/i.test(fillVal) && !/^url\(/i.test(fillVal)) {
 				const parsed = concreteColor(fillVal);
-				if (parsed && isNeutralColor(parsed)) {
+				if (parsed && isCanvasBackgroundColor(parsed)) {
 					canvasRects.add(record.element);
 					canvasBgColor ??= parsed;
 				}
@@ -896,12 +1274,16 @@ export function terminalSvg(source, palette, options = {}) {
 	const heading = records.find(record => {
 		if (record.tag !== "text" || !record.element.textContent?.trim()) return false;
 		if (ancestor(record.element, at => hasClass(at, "pele-title"))) return true;
+		const y = Number.parseFloat(record.computed.get("y") ?? record.element.getAttribute("y") ?? "NaN");
 		if (record.element.parentNode === root && shapeTop.length) {
-			const y = Number.parseFloat(record.computed.get("y") ?? record.element.getAttribute("y") ?? "NaN");
 			if (Number.isFinite(y) && y <= Math.min(...shapeTop)) return true;
 		}
+		const isBold = /^(?:bold|[6-9]00)$/i.test((record.computed.get("font-weight") ?? "").trim());
+		if (record.element.parentNode === root && Number.isFinite(y) && y <= vbY + vbH * 0.16 && (isBold || (maxTextSize >= effectiveEm * 1.05 && record.size >= maxTextSize * 0.98))) {
+			return true;
+		}
 		return maxTextSize >= effectiveEm * 1.25 && record.size >= maxTextSize * 0.98
-			&& (Number.parseFloat(record.computed.get("y") ?? record.element.getAttribute("y") ?? "NaN") <= vbY + vbH * 0.18);
+			&& (Number.isFinite(y) && y <= vbY + vbH * 0.18);
 	});
 
 	// Detect small solid arrowhead/pointer polygons so they inherit edge color instead of surface fill
@@ -976,6 +1358,9 @@ export function terminalSvg(source, palette, options = {}) {
 		return record.tag === "polyline" ? "edge" : "border";
 	};
 
+	const sourceBgLum = canvasBgColor ? canvasBgColor.lightness() : (sourceIsDark ? 10 : 98);
+	const sourceBgMetric = canvasBgColor ? lightnessMetric(canvasBgColor) : (sourceIsDark ? 10 : 98);
+
 	const visibleText = records.some(record => record.tag === "text" && record.element.textContent?.trim());
 	const contextualColors = new Set(
 		records
@@ -985,39 +1370,142 @@ export function terminalSvg(source, palette, options = {}) {
 	);
 	const paletteColors = new Set(Object.values(palette).map(value => concreteColor(value)?.hex().toLowerCase()).filter(Boolean));
 
-	const familyCategories = new Map();
-	const series = Array.from({ length: 6 }, (_, index) => palette[`c${index + 1}`]).filter(Boolean);
-	const semanticPool = [...new Set([...series, palette.accent, palette.success, palette.warning, palette.error].filter(Boolean))];
+	// Build theme chromatic anchors and saturation/lightness envelope
+	const themeAnchors = [];
+	const seenAnchorHex = new Set();
+	for (const candidate of [
+		palette.accent, palette.error, palette.warning, palette.success,
+		palette.c1, palette.c2, palette.c3, palette.c4, palette.c5, palette.c6,
+	]) {
+		const parsed = concreteColor(candidate);
+		if (!parsed || isNeutralColor(parsed)) continue;
+		const hex = parsed.hex().toLowerCase();
+		if (seenAnchorHex.has(hex)) continue;
+		seenAnchorHex.add(hex);
+		themeAnchors.push({ color: parsed, hue: parsed.hue(), sat: parsed.saturationl(), light: parsed.lightness() });
+	}
+	const themeMedianSat = median(themeAnchors.map(a => a.sat), 70);
+	const themeMedianLight = median(themeAnchors.map(a => a.light), themeIsDark ? 64 : 44);
 
-	const hueDistance = (a, b) => {
-		const diff = Math.abs(Color(a).hue() - b);
-		return Math.min(diff, 360 - diff);
+	// Pre-scan all chromatic colors in the SVG so distinct hues never collapse and multi-shade ramps stay intact
+	const sourceChromaticHues = [];
+	const fillShadeSamples = [];
+	for (const record of records) {
+		if (canvasRects.has(record.element) || isInside(record.element, "mask")) continue;
+		const tag = record.tag;
+		const marker = isMarker(record.element);
+		const isPointer = pointerShapes.has(record.element);
+		for (const prop of ["fill", "stroke", "stop-color", "color"]) {
+			const raw = record.computed.get(prop);
+			if (!raw || /^(none|transparent|currentcolor|context-|url\()/i.test(raw)) continue;
+			const parsed = concreteColor(raw);
+			if (!parsed || isNeutralColor(parsed)) continue;
+			const key = parsed.hex().toLowerCase();
+			if (paletteColors.has(key)) continue;
+			const h = parsed.hue();
+			if (!sourceChromaticHues.some(existing => circularHueDistance(existing, h) < 12)) {
+				sourceChromaticHues.push(h);
+			}
+			const isShapeFill = (prop === "fill" || prop === "stop-color") && !["text", "tspan", "textPath"].includes(tag) && !marker && !isPointer;
+			if (isShapeFill) {
+				const metric = lightnessMetric(parsed);
+				const dist = sourceIsDark ? clamp(metric - sourceBgMetric, 0, 92) : clamp(sourceBgMetric - metric, 0, 92);
+				fillShadeSamples.push({ hue: h, dist });
+			}
+		}
+	}
+
+	const isMultiShadeHue = hue => {
+		const levels = [];
+		for (const sample of fillShadeSamples) {
+			if (circularHueDistance(sample.hue, hue) <= 18) {
+				if (levels.every(existing => Math.abs(existing - sample.dist) >= 5)) {
+					levels.push(sample.dist);
+					if (levels.length >= 2) return true;
+				}
+			}
+		}
+		return false;
 	};
 
-	const categoryColor = original => {
-		const hue = original.hue();
-		const family = hueFamily(hue);
-		const existing = familyCategories.get(family);
-		if (existing) return existing;
-		const used = new Set(familyCategories.values());
-		const semanticTarget =
-			family === "red" ? palette.error
-				: family === "amber" ? palette.warning
-					: family === "green" ? palette.success
-						: undefined;
-		let chosen;
-		if (semanticTarget && !used.has(semanticTarget) && hueDistance(semanticTarget, hue) <= 65) {
-			chosen = semanticTarget;
-		} else {
-			const available = semanticPool.filter(color => !used.has(color));
-			const pool = available.length ? available : series;
-			chosen = pool.reduce((best, color) => (hueDistance(color, hue) < hueDistance(best, hue) ? color : best));
+	const anchorCache = new Map();
+	const anchorForColor = original => {
+		const cacheKey = original.hex().toLowerCase();
+		const cached = anchorCache.get(cacheKey);
+		if (cached) return cached;
+
+		const h = original.hue();
+		let nearest;
+		let nearestDist = Infinity;
+		for (const anchor of themeAnchors) {
+			const d = circularHueDistance(anchor.hue, h);
+			if (d < nearestDist) {
+				nearestDist = d;
+				nearest = anchor;
+			}
 		}
-		familyCategories.set(family, chosen);
+
+		// Check if another distinct source hue in this SVG also competes for the same theme anchor
+		const hasCompetitor = nearest
+			? sourceChromaticHues.some(otherH =>
+				circularHueDistance(otherH, h) >= 13 && circularHueDistance(otherH, nearest.hue) <= 26)
+			: false;
+
+		let chosen;
+		if (nearest && nearestDist <= 22 && !hasCompetitor) {
+			chosen = nearest.color;
+		} else {
+			let targetHue = h;
+			if (nearest && nearestDist <= 32) {
+				const pulled = shiftHueToward(h, nearest.hue, Math.min(7, nearestDist * 0.25));
+				const crowdsOther = sourceChromaticHues.some(otherH =>
+					circularHueDistance(otherH, h) >= 13 && circularHueDistance(otherH, pulled) < Math.min(12, circularHueDistance(otherH, h)));
+				if (!crowdsOther) targetHue = pulled;
+			}
+			const targetSat = clamp(
+				themeMedianSat * 0.65 + original.saturationl() * 0.35,
+				Math.max(28, themeMedianSat - 26),
+				Math.min(94, themeMedianSat + 14),
+			);
+			const candidate = Color.hsl(targetHue, targetSat, themeMedianLight);
+			chosen = ensureContrastAgainst(candidate, themeBg, 3.3);
+		}
+		anchorCache.set(cacheKey, chosen);
 		return chosen;
 	};
 
-	const paint = (value, role, preserveMask, contextColor = "black", contextual = false, isShapeFill = false) => {
+	const modulateFillColor = (original, anchorColor, isGradientStop) => {
+		const metric = lightnessMetric(original);
+		const dist = sourceIsDark ? clamp(metric - sourceBgMetric, 0, 92) : clamp(sourceBgMetric - metric, 0, 92);
+		const multiShade = isGradientStop || isMultiShadeHue(original.hue());
+		const [anchorH, anchorS, anchorL] = anchorColor.hsl().array();
+
+		if (dist < 22) {
+			const weight = 0.10 + (dist / 22) * 0.34;
+			return themeBg.mix(anchorColor, weight);
+		}
+		if (multiShade) {
+			const pivot = themeIsDark && anchorL >= 68 ? 60 : 52;
+			if (dist <= pivot) {
+				const weight = 0.10 + (dist / pivot) * 0.90;
+				return themeBg.mix(anchorColor, weight);
+			}
+			const boost = clamp((dist - pivot) / (86 - pivot), 0, 1);
+			const nextL = themeIsDark ? Math.min(89, anchorL + boost * 22) : Math.max(18, anchorL - boost * 22);
+			const nextS = themeIsDark ? Math.max(anchorS, Math.min(94, anchorS + boost * 8)) : Math.min(95, anchorS + boost * 6);
+			return Color.hsl(anchorH, nextS, nextL);
+		}
+		if (dist < 34) {
+			const weight = 0.44 + ((dist - 22) / 12) * 0.56;
+			return themeBg.mix(anchorColor, weight);
+		}
+		if (dist <= 64) return anchorColor;
+		const boost = clamp((dist - 64) / 28, 0, 0.45);
+		const nextL = themeIsDark ? Math.min(86, anchorL + boost * 16) : Math.max(20, anchorL - boost * 16);
+		return Color.hsl(anchorH, anchorS, nextL);
+	};
+
+	const paint = (value, role, preserveMask, contextColor = "black", contextual = false, isShapeFill = false, isGradientStop = false) => {
 		if (/^(none|transparent)$/i.test(value)) return value.toLowerCase();
 		if (/^context-(?:fill|stroke)$/i.test(value)) return role === "edge" ? (palette.edge ?? palette.accent) : palette.fg;
 		const symbolic = /^currentcolor$/i.test(value);
@@ -1036,7 +1524,7 @@ export function terminalSvg(source, palette, options = {}) {
 		const key = original.hex().toLowerCase();
 		const matches = values => values.some(candidate => concreteColor(candidate)?.hex().toLowerCase() === key);
 		const roles = {
-			title: palette.accent,
+			title: palette.heading ?? palette.accent,
 			text: palette.fg,
 			muted: palette.muted,
 			border: palette.border,
@@ -1051,12 +1539,12 @@ export function terminalSvg(source, palette, options = {}) {
 			target = roles[role];
 		} else if (isNeutralColor(original) || (symbolic && contextualColors.size <= 1)) {
 			const lum = original.lightness();
+			const dist = sourceIsDark ? clamp(lum - sourceBgLum, 0, 95) : clamp(sourceBgLum - lum, 0, 95);
 			if (role === "text" || role === "muted" || role === "title") {
-				if (role === "title") target = palette.accent;
+				if (role === "title") target = palette.heading ?? palette.accent;
 				else if (role === "muted") target = palette.muted;
 				else if (matches([palette.muted, palette.dim])) target = original;
 				else {
-					// Distinguish muted gray text from primary body text based on source polarity
 					const isMutedInSource = sourceIsDark ? (lum < 68 && lum > 22) : (lum > 34 && lum < 78);
 					const isDimInSource = sourceIsDark ? lum <= 22 : lum >= 78;
 					target = isDimInSource ? palette.dim : isMutedInSource ? palette.muted : palette.fg;
@@ -1068,29 +1556,36 @@ export function terminalSvg(source, palette, options = {}) {
 			} else if (role === "border" || role === "rule" || role === "edge") {
 				const themeStroke = !symbolic && matches([palette.border, palette.borderStrong, palette.rule, palette.grid, palette.axis]);
 				if (themeStroke) target = original;
-				else {
-					const isSubtleLine = sourceIsDark ? lum < 28 : lum > 78;
-					target = isSubtleLine ? (palette.grid ?? palette.rule) : roles[role];
-				}
+				else if (dist <= 18) target = palette.grid ?? palette.rule;
+				else if (role === "border" && dist >= 68) target = palette.borderStrong ?? palette.border;
+				else target = roles[role];
 			} else {
-				// Neutral shape fill
+				// Neutral shape fill: preserve grayscale hierarchy (heatmaps, badges, monochrome bars, icons)
 				if (matches([palette.bg, palette.surface, palette.panel, palette.accentSurface])) target = original;
-				else if (sourceIsDark) {
-					target = lum < 12 ? palette.bg : lum < 22 ? palette.surface : palette.panel;
-				} else {
-					target = lum > 96 ? palette.bg : lum > 88 ? palette.surface : palette.panel;
+				else if (dist <= 2) target = palette.bg;
+				else if (dist <= 6.5) target = palette.panel;
+				else if (dist <= 13) target = palette.surface;
+				else {
+					const t = clamp((dist - 13) / 82, 0, 1);
+					target = mixHex(palette.surface, palette.fg, 0.12 + t * 0.74);
 				}
 			}
 		} else if (paletteColors.has(key)) {
 			target = original;
 		} else {
-			// Chromatic color: preserve hue family consistently across the figure
-			const baseMapped = categoryColor(original);
-			if (isShapeFill && isTintedFill(original, sourceIsDark)) {
-				target = mixHex(palette.bg, baseMapped, themeIsDark ? 0.16 : 0.11);
-				return Color(target).alpha(Math.max(original.alpha(), 0.92)).rgb().string();
+			// Chromatic color: harmonize with theme envelope while preserving hue separation and shade steps
+			const anchorColor = anchorForColor(original);
+			if (isShapeFill) {
+				target = modulateFillColor(original, anchorColor, isGradientStop);
+			} else {
+				const metric = lightnessMetric(original);
+				const dist = sourceIsDark ? clamp(metric - sourceBgMetric, 0, 92) : clamp(sourceBgMetric - metric, 0, 92);
+				if (dist < 18 && role !== "text" && role !== "title" && role !== "muted") {
+					target = themeBg.mix(anchorColor, 0.38 + (dist / 18) * 0.36);
+				} else {
+					target = ensureContrastAgainst(anchorColor, themeBg, 3.0);
+				}
 			}
-			target = baseMapped;
 		}
 
 		return Color(target).alpha(original.alpha()).rgb().string();
@@ -1108,11 +1603,19 @@ export function terminalSvg(source, palette, options = {}) {
 		return false;
 	};
 
-	// Track remapped filled shape boxes for text-on-fill contrast guard
+	// Track remapped filled shape boxes (with composited opacity) for text-on-fill contrast guard
 	const filledBoxes = [];
+	const backdropAt = (x, y) => {
+		for (let i = filledBoxes.length - 1; i >= 0; i--) {
+			const b = filledBoxes[i];
+			if (x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2) return b.color;
+		}
+		return themeBg;
+	};
+	const shouldClampStroke = inferredEm !== undefined || options.textEmPx !== undefined || (vbW >= 64 && vbH >= 64);
 
 	for (const record of records) {
-		const { element, tag, computed, size, own } = record;
+		const { element, tag, computed, size, own, effectiveOpacity } = record;
 		const marker = isMarker(element);
 		const mask = isInside(element, "mask");
 		const contextual = reusable(element) && !marker;
@@ -1125,6 +1628,7 @@ export function terminalSvg(source, palette, options = {}) {
 		}
 
 		let remappedFill;
+		let subtleOrthogonalGridLine = false;
 		for (const [name, value] of computed) {
 			if (name === "font" || name === "font-family") continue;
 			if (contextual && INHERITED.has(name) && !own.has(name) && !(own.has("font") && name.startsWith("font-"))) continue;
@@ -1144,6 +1648,7 @@ export function terminalSvg(source, palette, options = {}) {
 				output = "none";
 			} else if (["fill", "stroke", "stop-color", "color"].includes(name)) {
 				const isPointer = pointerShapes.has(element);
+				const isGradientStop = name === "stop-color" || tag === "stop";
 				const isShapeFill = (name === "fill" || name === "stop-color") && !["text", "tspan", "textPath"].includes(tag) && !marker && !isPointer;
 				const role = marker || isPointer
 					? "edge"
@@ -1154,11 +1659,18 @@ export function terminalSvg(source, palette, options = {}) {
 							: name === "color" || (tag === "path" && !visibleText)
 								? "text"
 								: "fill";
-				output = paint(value, role, mask, computed.get("color"), contextual, isShapeFill);
+				if (name === "stroke" && tag === "line" && !mask && !computed.get("stroke-dasharray")) {
+					const origStroke = concreteColor(value);
+					if (origStroke && isNeutralColor(origStroke)) {
+						const dist = sourceIsDark ? clamp(origStroke.lightness() - sourceBgLum, 0, 95) : clamp(sourceBgLum - origStroke.lightness(), 0, 95);
+						if (dist <= 18) subtleOrthogonalGridLine = true;
+					}
+				}
+				output = paint(value, role, mask, computed.get("color"), contextual, isShapeFill, isGradientStop);
 				if (name === "fill") remappedFill = output;
 			}
 
-			if (name === "stroke-width" && !mask) {
+			if (name === "stroke-width" && !mask && shouldClampStroke) {
 				const stroke = pixels(value, size);
 				if (stroke !== undefined && stroke > 0) {
 					// Preserve intentionally thick data strokes (donut rings, gauges, progress arcs)
@@ -1181,55 +1693,123 @@ export function terminalSvg(source, palette, options = {}) {
 			if (!element.hasAttribute("stroke-miterlimit")) element.setAttribute("stroke-miterlimit", "4");
 		}
 
+		const simpleOffset = parseSimpleTranslate(element);
 		element.setAttribute("font-family", FIGURE_FONT);
 		if (tag === "rect") {
 			if (element.hasAttribute("rx")) element.setAttribute("rx", String(FIGURE_CORNERS.radius));
 			if (element.hasAttribute("ry")) element.setAttribute("ry", String(FIGURE_CORNERS.radius));
-		}
-
-		// Record simple shape bounding box for text contrast guard
-		if (!isCanvas && !mask && !isInside(element, "defs") && remappedFill && !/^(none|transparent|url\()/i.test(remappedFill)) {
-			const fillColor = concreteColor(remappedFill);
-			if (fillColor && fillColor.alpha() >= 0.65 && fillColor.hex().toLowerCase() !== themeBg.hex().toLowerCase()) {
-				const offset = parseSimpleTranslate(element);
-				if (offset) {
-					if (tag === "rect") {
-						const x = (pixels(element.getAttribute("x") ?? "0", size) ?? 0) + offset.tx;
-						const y = (pixels(element.getAttribute("y") ?? "0", size) ?? 0) + offset.ty;
-						const w = pixels(element.getAttribute("width") ?? "0", size) ?? 0;
-						const h = pixels(element.getAttribute("height") ?? "0", size) ?? 0;
-						if (w > 0 && h > 0) filledBoxes.push({ x1: x, y1: y, x2: x + w, y2: y + h, color: fillColor });
-					} else if (tag === "circle") {
-						const cx = (pixels(element.getAttribute("cx") ?? "0", size) ?? 0) + offset.tx;
-						const cy = (pixels(element.getAttribute("cy") ?? "0", size) ?? 0) + offset.ty;
-						const r = pixels(element.getAttribute("r") ?? "0", size) ?? 0;
-						if (r > 0) filledBoxes.push({ x1: cx - r, y1: cy - r, x2: cx + r, y2: cy + r, color: fillColor });
-					}
+			if (!mask && !isCanvas && simpleOffset) {
+				element.setAttribute("shape-rendering", "crispEdges");
+				const sw = pixels(element.getAttribute("stroke-width") ?? "", size);
+				if (sw !== undefined && sw > 0 && sw < 1) element.setAttribute("stroke-width", "1");
+			}
+		} else if (tag === "line" && !mask && simpleOffset) {
+			const x1 = pixels(element.getAttribute("x1") ?? "0", size) ?? 0;
+			const y1 = pixels(element.getAttribute("y1") ?? "0", size) ?? 0;
+			const x2 = pixels(element.getAttribute("x2") ?? "0", size) ?? 0;
+			const y2 = pixels(element.getAttribute("y2") ?? "0", size) ?? 0;
+			const orthogonal = Math.abs(x1 - x2) < 0.5 || Math.abs(y1 - y2) < 0.5;
+			if (orthogonal) {
+				element.setAttribute("shape-rendering", "crispEdges");
+				const sw = pixels(element.getAttribute("stroke-width") ?? "", size);
+				if (sw !== undefined && sw > 0 && sw < 1) element.setAttribute("stroke-width", "1");
+				const len = Math.hypot(x2 - x1, y2 - y1);
+				if (subtleOrthogonalGridLine && len >= effectiveEm * 6
+					&& !nearPointer(x1 + simpleOffset.tx, y1 + simpleOffset.ty)
+					&& !nearPointer(x2 + simpleOffset.tx, y2 + simpleOffset.ty)) {
+					element.setAttribute("stroke-dasharray", "2 3");
 				}
 			}
 		}
 
-		// Contrast guard for text sitting over a filled shape or directly on the canvas
-		if (tag === "text" && !mask && element.textContent?.trim()) {
-			if (record === heading && !own.has("font-weight")) {
+		// Record filled shape bounding box (compositing fill-opacity and inherited opacity) for text contrast guard
+		if (!isCanvas && !mask && !isInside(element, "defs") && remappedFill && !/^(none|transparent|url\()/i.test(remappedFill)) {
+			const fillColor = concreteColor(remappedFill);
+			const fillOpacity = parseOpacity(computed.get("fill-opacity"), 1);
+			const effectiveAlpha = fillColor ? clamp(fillColor.alpha() * fillOpacity * effectiveOpacity, 0, 1) : 0;
+			if (fillColor && effectiveAlpha >= 0.08 && simpleOffset) {
+				let bounds;
+				if (tag === "rect") {
+					const x = (pixels(element.getAttribute("x") ?? "0", size) ?? 0) + simpleOffset.tx;
+					const y = (pixels(element.getAttribute("y") ?? "0", size) ?? 0) + simpleOffset.ty;
+					const w = pixels(element.getAttribute("width") ?? "0", size) ?? 0;
+					const h = pixels(element.getAttribute("height") ?? "0", size) ?? 0;
+					if (w > 0 && h > 0) bounds = { x1: x, y1: y, x2: x + w, y2: y + h };
+				} else if (tag === "circle") {
+					const cx = (pixels(element.getAttribute("cx") ?? "0", size) ?? 0) + simpleOffset.tx;
+					const cy = (pixels(element.getAttribute("cy") ?? "0", size) ?? 0) + simpleOffset.ty;
+					const r = pixels(element.getAttribute("r") ?? "0", size) ?? 0;
+					if (r > 0) bounds = { x1: cx - r, y1: cy - r, x2: cx + r, y2: cy + r };
+				} else if (tag === "ellipse") {
+					const cx = (pixels(element.getAttribute("cx") ?? "0", size) ?? 0) + simpleOffset.tx;
+					const cy = (pixels(element.getAttribute("cy") ?? "0", size) ?? 0) + simpleOffset.ty;
+					const rx = pixels(element.getAttribute("rx") ?? "0", size) ?? 0;
+					const ry = pixels(element.getAttribute("ry") ?? "0", size) ?? 0;
+					if (rx > 0 && ry > 0) bounds = { x1: cx - rx, y1: cy - ry, x2: cx + rx, y2: cy + ry };
+				} else if (tag === "polygon") {
+					const nums = (element.getAttribute("points") ?? "").trim().split(/[\s,]+/).map(Number);
+					if (nums.length >= 6 && nums.every(Number.isFinite)) {
+						let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+						for (let i = 0; i + 1 < nums.length; i += 2) {
+							if (nums[i] < minX) minX = nums[i];
+							if (nums[i] > maxX) maxX = nums[i];
+							if (nums[i + 1] < minY) minY = nums[i + 1];
+							if (nums[i + 1] > maxY) maxY = nums[i + 1];
+						}
+						if (maxX > minX && maxY > minY) {
+							bounds = { x1: minX + simpleOffset.tx, y1: minY + simpleOffset.ty, x2: maxX + simpleOffset.tx, y2: maxY + simpleOffset.ty };
+						}
+					}
+				} else if (tag === "path") {
+					const pb = parseClosedPathBounds(element.getAttribute("d"));
+					if (pb) {
+						bounds = { x1: pb.x1 + simpleOffset.tx, y1: pb.y1 + simpleOffset.ty, x2: pb.x2 + simpleOffset.tx, y2: pb.y2 + simpleOffset.ty };
+					}
+				}
+				if (bounds) {
+					const underlying = backdropAt((bounds.x1 + bounds.x2) / 2, (bounds.y1 + bounds.y2) / 2);
+					const composited = effectiveAlpha >= 0.99 ? fillColor.alpha(1) : underlying.mix(fillColor.alpha(1), effectiveAlpha);
+					filledBoxes.push({ ...bounds, color: composited });
+				}
+			}
+		}
+
+		// Contrast guard for text and tspan sitting over a filled shape or directly on the canvas
+		if ((tag === "text" || tag === "tspan") && !mask && element.textContent?.trim()) {
+			if (tag === "text" && record === heading && !own.has("font-weight")) {
 				element.setAttribute("font-weight", "bold");
 			}
 			const currentTextColor = concreteColor(element.getAttribute("fill"));
 			if (currentTextColor) {
 				let backdrop = themeBg;
-				const offset = filledBoxes.length ? parseSimpleTranslate(element) : undefined;
-				if (offset) {
-					const tx = (pixels(element.getAttribute("x") ?? "0", size) ?? 0) + offset.tx;
-					const ty = (pixels(element.getAttribute("y") ?? "0", size) ?? 0) + offset.ty - size * 0.3;
-					for (let i = filledBoxes.length - 1; i >= 0; i--) {
-						const b = filledBoxes[i];
-						if (tx >= b.x1 && tx <= b.x2 && ty >= b.y1 && ty <= b.y2) {
-							backdrop = b.color;
+				let anchorEl = element;
+				let anchorSize = size;
+				if (tag === "tspan") {
+					for (let at = element.parentNode; at?.nodeType === 1; at = at.parentNode) {
+						if (at.localName === "text") {
+							anchorEl = at;
+							anchorSize = byElement.get(at)?.size ?? size;
 							break;
 						}
 					}
 				}
-				const minContrast = textRole(record) === "muted" ? 3.4 : 4.5;
+				const textOffset = filledBoxes.length ? parseSimpleTranslate(anchorEl) : undefined;
+				if (textOffset) {
+					const rawX = pixels(element.getAttribute("x") ?? anchorEl.getAttribute("x") ?? "0", anchorSize) ?? 0;
+					const rawY = pixels(element.getAttribute("y") ?? anchorEl.getAttribute("y") ?? "0", anchorSize) ?? 0;
+					const textAnchor = (computed.get("text-anchor") ?? "").toLowerCase();
+					const baseline = (computed.get("dominant-baseline") ?? computed.get("alignment-baseline") ?? "").toLowerCase();
+					const approxW = Math.min(240, (element.textContent?.trim().length ?? 0) * anchorSize * 0.55);
+					const tx = rawX + textOffset.tx + (textAnchor === "middle" ? 0 : textAnchor === "end" ? -approxW / 2 : approxW / 2);
+					const ty = rawY + textOffset.ty + (
+						baseline === "central" || baseline === "middle" ? 0
+							: baseline === "hanging" || baseline === "text-before-edge" ? anchorSize * 0.45
+								: -anchorSize * 0.3
+					);
+					backdrop = backdropAt(tx, ty);
+				}
+				const overFilledShape = backdrop.hex().toLowerCase() !== themeBg.hex().toLowerCase();
+				const minContrast = textRole(record) === "muted" && !overFilledShape ? 3.4 : 4.5;
 				const readable = ensureReadableTextColor(currentTextColor, backdrop, themeFg, themeBg, minContrast);
 				if (readable !== currentTextColor) {
 					element.setAttribute("fill", readable.rgb().string());
@@ -1254,6 +1834,15 @@ export function terminalSvg(source, palette, options = {}) {
 	const explicitTitle = descendants(root, "title")[0]?.textContent?.trim();
 	const inferredTitle = heading?.element.textContent?.trim().slice(0, 80);
 	const title = explicitTitle || inferredTitle || UNTITLED_FIGURE;
+	const peleBadge = hasClass(root, "pele-flowchart") ? "FLOWCHART"
+		: hasClass(root, "pele-sequence") ? "SEQUENCE"
+			: hasClass(root, "pele-state") ? "STATE"
+				: hasClass(root, "pele-class") ? "CLASS"
+					: hasClass(root, "pele-er") ? "ER"
+						: hasClass(root, "pele-mindmap") ? "MINDMAP"
+							: hasClass(root, "pele") ? "MERMAID"
+								: undefined;
+	const badge = peleBadge ?? (explicitTitle && !heading ? explicitTitle.slice(0, 28) : UNTITLED_FIGURE);
 
 	const svg = new XMLSerializer().serializeToString(root);
 	if (Buffer.byteLength(svg) > MAX_BYTES) throw new Error("Styled SVG exceeds the 2 MiB limit.");
@@ -1275,5 +1864,6 @@ export function terminalSvg(source, palette, options = {}) {
 		height,
 		textEmPx: resolvedTextEmPx === undefined ? undefined : resolvedTextEmPx * rootScale,
 		title,
+		badge,
 	};
 }

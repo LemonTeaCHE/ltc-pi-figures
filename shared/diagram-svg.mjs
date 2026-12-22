@@ -27,13 +27,6 @@ function measure(text, size, style) {
 	return face.measure(text);
 }
 
-function sharpenEdgeBends(svg) {
-	if (FIGURE_CORNERS.edgeBends !== "sharp") return svg;
-	return svg.replace(/(<path\b[^>]*\bd=")([^"]*)(")/g, (_match, open, d, close) =>
-		open + d.replace(/Q\s*(-?[\d.]+),(-?[\d.]+)\s+(-?[\d.]+),(-?[\d.]+)/g,
-			(_bend, cx, cy, x, y) => `L${cx},${cy} L${x},${y}`) + close);
-}
-
 export function prepareSvg(input) {
 	const { source, em, palette } = input;
 	if (typeof source !== "string" || !source.trim() || Buffer.byteLength(source) > 256 * 1024
@@ -87,7 +80,6 @@ export function prepareDiagram(input) {
 		idPrefix: `figure-${modelKey.slice(0, 16)}`, links: false, images: false, outputLimit: 1024 * 1024,
 	});
 	let raw = result.svg;
-	raw = sharpenEdgeBends(raw);
 	raw = raw.replace(/<svg\b([^>]*?)>/, (match, attrs) => /stroke-width=/.test(attrs) ? match : `<svg${attrs} stroke-width="${rules.stroke.base}">`);
 	const value = terminalSvg(raw, palette, { textEmPx: em });
 	const bytes = Buffer.byteLength(value.svg) * 2 + 512;

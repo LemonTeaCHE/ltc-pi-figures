@@ -12,16 +12,46 @@ function unpackRgb(key) {
 }
 
 function colorDistSq(r1, g1, b1, r2, g2, b2) {
+	const rMean = (r1 + r2) >> 1;
 	const dr = r1 - r2;
 	const dg = g1 - g2;
 	const db = b1 - b2;
-	return dr * dr + dg * dg + db * db;
+	return ((512 + rMean) * dr * dr >> 8) + 4 * dg * dg + ((767 - rMean) * db * db >> 8);
+}
+
+function makeBox(buckets) {
+	let rMin = 255, rMax = 0;
+	let gMin = 255, gMax = 0;
+	let bMin = 255, bMax = 0;
+	let totalCount = 0;
+	for (let i = 0; i < buckets.length; i++) {
+		const b = buckets[i];
+		if (b.r < rMin) rMin = b.r;
+		if (b.r > rMax) rMax = b.r;
+		if (b.g < gMin) gMin = b.g;
+		if (b.g > gMax) gMax = b.g;
+		if (b.b < bMin) bMin = b.b;
+		if (b.b > bMax) bMax = b.b;
+		totalCount += b.count;
+	}
+	const rSpan = rMax - rMin;
+	const gSpan = gMax - gMin;
+	const bSpan = bMax - bMin;
+	// Weight green slightly higher for perceptual accuracy
+	const rScore = rSpan * 1.0;
+	const gScore = gSpan * 1.25;
+	const bScore = bSpan * 0.9;
+	const axis = gScore >= rScore && gScore >= bScore ? "g" : rScore >= bScore ? "r" : "b";
+	const maxSpan = Math.max(rScore, gScore, bScore);
+	const priority = buckets.length > 1 && maxSpan > 0 ? maxSpan * Math.log2(totalCount + 1) : 0;
+	return { buckets, totalCount, axis, priority };
 }
 
 /**
  * Build a palette of up to `maxColors` RGB entries from an RGBA buffer.
  * Preserves exact colors when unique opaque colors <= maxColors (common for diagrams).
- * Falls back to popularity quantization with bucket shifts when > maxColors.
+ * Falls back to perceptual median-cut quantization on 6-bit buckets when > maxColors,
+ * ensuring small-area accents and multi-shade heatmap levels are never starved by anti-aliasing.
  */
 function buildPalette(rgba, width, height, maxColors = MAX_COLORS) {
 	const total = width * height;
@@ -54,20 +84,19 @@ function buildPalette(rgba, width, height, maxColors = MAX_COLORS) {
 		return { palette, exactLookup: lookup };
 	}
 
-	// Count colors quantized to 5 bits per channel (32x32x32 = 32768 buckets)
-	// and average the actual RGB values inside each bucket for cleaner anti-aliasing.
-	const buckets = new Map();
+	// Quantize into 6-bit per channel buckets (64x64x64) preserving exact centroids
+	const bucketMap = new Map();
 	for (let i = 0; i < total; i++) {
 		const o = i * 4;
 		if (rgba[o + 3] < 128) continue;
 		const r = rgba[o];
 		const g = rgba[o + 1];
 		const b = rgba[o + 2];
-		const qkey = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-		let entry = buckets.get(qkey);
+		const qkey = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
+		let entry = bucketMap.get(qkey);
 		if (!entry) {
-			entry = { count: 0, rs: 0, gs: 0, bs: 0 };
-			buckets.set(qkey, entry);
+			entry = { count: 0, rs: 0, gs: 0, bs: 0, r: 0, g: 0, b: 0 };
+			bucketMap.set(qkey, entry);
 		}
 		entry.count++;
 		entry.rs += r;
@@ -75,12 +104,69 @@ function buildPalette(rgba, width, height, maxColors = MAX_COLORS) {
 		entry.bs += b;
 	}
 
-	const sorted = [...buckets.values()].sort((a, b) => b.count - a.count).slice(0, maxColors);
-	const palette = sorted.map(e => [
-		Math.round(e.rs / e.count),
-		Math.round(e.gs / e.count),
-		Math.round(e.bs / e.count),
-	]);
+	const allBuckets = [];
+	for (const entry of bucketMap.values()) {
+		entry.r = Math.round(entry.rs / entry.count);
+		entry.g = Math.round(entry.gs / entry.count);
+		entry.b = Math.round(entry.bs / entry.count);
+		allBuckets.push(entry);
+	}
+
+	if (!allBuckets.length) return { palette: [], exactLookup: null };
+
+	const boxes = [makeBox(allBuckets)];
+	while (boxes.length < maxColors) {
+		let bestIdx = -1;
+		let bestPriority = 0;
+		for (let i = 0; i < boxes.length; i++) {
+			if (boxes[i].priority > bestPriority) {
+				bestPriority = boxes[i].priority;
+				bestIdx = i;
+			}
+		}
+		if (bestIdx < 0) break;
+		const box = boxes[bestIdx];
+		const axis = box.axis;
+		box.buckets.sort((a, b) => a[axis] - b[axis]);
+		const half = box.totalCount / 2;
+		let acc = 0;
+		let split = 1;
+		for (let i = 0; i < box.buckets.length - 1; i++) {
+			acc += box.buckets[i].count;
+			if (acc >= half) {
+				split = i + 1;
+				break;
+			}
+		}
+		const left = box.buckets.slice(0, split);
+		const right = box.buckets.slice(split);
+		if (!left.length || !right.length) {
+			box.priority = 0;
+			continue;
+		}
+		boxes[bestIdx] = makeBox(left);
+		boxes.push(makeBox(right));
+	}
+
+	// Deduplicate palette entries that collapse to the same Sixel 0..100 RGB triple
+	const palette = [];
+	const seenSixel = new Set();
+	for (const box of boxes) {
+		let rs = 0, gs = 0, bs = 0, count = 0;
+		for (const entry of box.buckets) {
+			rs += entry.rs;
+			gs += entry.gs;
+			bs += entry.bs;
+			count += entry.count;
+		}
+		const r = Math.round(rs / count);
+		const g = Math.round(gs / count);
+		const b = Math.round(bs / count);
+		const sixelKey = (Math.round(r * 100 / 255) << 14) | (Math.round(g * 100 / 255) << 7) | Math.round(b * 100 / 255);
+		if (seenSixel.has(sixelKey)) continue;
+		seenSixel.add(sixelKey);
+		palette.push([r, g, b]);
+	}
 	return { palette, exactLookup: null };
 }
 

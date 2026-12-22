@@ -154,7 +154,7 @@ export function createFigureController(options: Options): FigureController {
 			const overview = tr(lang, "概览", "Overview");
 			const scale = `${overview} ${Math.max(1, Math.round(slot.image.size.previewScale * 100))}%`;
 			const fullSize = tr(lang, "/ltc-tui figures 查看原尺寸", "/ltc-tui figures: full size");
-			const notice = figureClickAvailable() ? `${scale} · ${fullSize}` : scale;
+			const notice = figureClickAvailable() ? `└ ${scale} · ${fullSize}` : `└ ${scale}`;
 			const line = truncateToWidth(" ".repeat(native.paddingX) + notice, width);
 			return [...lines, options.theme()?.fg("dim", line) ?? line];
 		};
