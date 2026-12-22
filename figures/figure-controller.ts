@@ -456,7 +456,12 @@ export function createFigureController(options: Options): FigureController {
 			for (const view of assistantViews(options.tui())) controller.normalize(view, true);
 			for (const state of states.values()) for (const record of state.records) record.invalidate();
 			installFigureRenderHook((self: TUI, args, original) => {
-				try { if (active) syncVisibility(self); }
+				try {
+					if (active) {
+						if (activeImageProtocol() === "sixel") installSixelWriteInterceptor(self.terminal);
+						syncVisibility(self);
+					}
+				}
 				catch { return original.apply(self, args); }
 				return original.apply(self, args);
 			});

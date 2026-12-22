@@ -38,8 +38,8 @@ export function isSixelProtocol(): boolean {
 export function registerSixelStrip(dcsSequence: string): string {
 	const state = registry();
 	const token = `s${++state.seq}`;
-	// Save/restore cursor so TUI row accounting stays exact after drawing the strip.
-	state.entries.set(token, `\x1b[s${dcsSequence}\x1b[u`);
+	// Use DEC DECSC/DECRC (matching DEC Sixel) so TUI row accounting stays exact after drawing the strip.
+	state.entries.set(token, `\x1b7${dcsSequence}\x1b8`);
 	return token;
 }
 
