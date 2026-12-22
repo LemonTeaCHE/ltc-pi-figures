@@ -1,6 +1,7 @@
-import { Image, getCapabilities, deleteKittyImage, type CellDimensions, type Component } from "@earendil-works/pi-tui";
+import { Image, deleteKittyImage, type CellDimensions, type Component } from "@earendil-works/pi-tui";
 import type { FigurePng } from "./figure-raster.ts";
 import { isGraphicsProtocolLine } from "./figure-bridge.ts";
+import { activeImageProtocol, registerSixelStrip, sixelPlaceholder, unregisterSixelToken, type ImageProtocol } from "./sixel-protocol.ts";
 import { sanitizeStatus } from "../shared/text.ts";
 import { figureBodySize, figureViewport } from "../shared/figure-sizing.mjs";
 
@@ -32,10 +33,11 @@ export function figureSize({ columns, cells, natural }: FigureSizeInput): Figure
 
 export class FigureImage implements Component {
 	private image: Image | undefined;
+	private sixelTokens: string[] = [];
 	private lines: string[] = [];
 	private hiddenLines: string[] = [];
 	private layoutWidth: number | undefined;
-	private layoutProtocol: ReturnType<typeof getCapabilities>["images"] | undefined;
+	private layoutProtocol: ImageProtocol | undefined;
 	private hidden = false;
 	readonly size: FigureSize;
 	private readonly pad: number;
@@ -47,7 +49,18 @@ export class FigureImage implements Component {
 	async prepare(png: FigurePng, alt: string): Promise<boolean> {
 		alt = sanitizeStatus(alt);
 		this.dispose();
-		if (!getCapabilities().images) return false;
+		const protocol = activeImageProtocol();
+		if (!protocol) return false;
+		if (protocol === "sixel") {
+			if (!png.sixel?.length) return false;
+			const indent = " ".repeat(this.pad);
+			this.sixelTokens = png.sixel.map(strip => registerSixelStrip(strip));
+			this.lines = this.sixelTokens.map(token => indent + sixelPlaceholder(token));
+			this.hiddenLines = this.lines.map(() => "\x1b[0m");
+			this.layoutWidth = this.size.contentWidth;
+			this.layoutProtocol = "sixel";
+			return true;
+		}
 		this.image = new Image(png.data, "image/png", { fallbackColor: text => text }, {
 			maxWidthCells: this.size.maxWidthCells, maxHeightCells: this.size.maxHeightCells, filename: alt,
 		}, { widthPx: png.widthPx, heightPx: png.heightPx });
@@ -74,8 +87,9 @@ export class FigureImage implements Component {
 	}
 
 	private layout(width: number): boolean {
+		const protocol = activeImageProtocol();
+		if (protocol === "sixel") return this.sixelTokens.length > 0 && this.lines.length > 0;
 		if (!this.image || !Number.isFinite(width) || width < 1) return false;
-		const protocol = getCapabilities().images;
 		if (width === this.layoutWidth && protocol === this.layoutProtocol && this.lines.length) return true;
 		if (protocol !== this.layoutProtocol) this.image.invalidate();
 		const lines = this.image.render(width);
@@ -88,13 +102,14 @@ export class FigureImage implements Component {
 	}
 
 	render(width: number): string[] {
-		if (!getCapabilities().images) return [];
+		if (!activeImageProtocol()) return [];
 		try {
 			if (!this.layout(width)) return [];
 			return this.hidden ? this.hiddenLines : this.lines;
 		} catch { this.dispose(); return []; }
 	}
 	invalidate(): void {
+		if (this.layoutProtocol === "sixel") return;
 		this.image?.invalidate();
 		this.layoutWidth = undefined;
 		this.layoutProtocol = undefined;
@@ -103,6 +118,8 @@ export class FigureImage implements Component {
 	dispose(): void {
 		const id = this.image?.getImageId();
 		if (id !== undefined) this.tryWrite(deleteKittyImage(id));
+		for (const token of this.sixelTokens) unregisterSixelToken(token);
+		this.sixelTokens = [];
 		this.image = undefined;
 		this.layoutWidth = undefined;
 		this.layoutProtocol = undefined;

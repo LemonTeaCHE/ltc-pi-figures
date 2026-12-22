@@ -2,6 +2,7 @@ import { LruCache } from "../shared/cache.ts";
 import { FigureImage, type FigureSize } from "./figure-image.ts";
 import { FigureRasterizer, type FigurePng } from "./figure-raster.ts";
 import { clearSharedCropCache, registerSharedFigure, removeSharedFigure, type FigureAsset, type FigureKind } from "./figure-bridge.ts";
+import { activeImageProtocol, clearSixelRegistry } from "./sixel-protocol.ts";
 import { captureViewport } from "../host/viewport.ts";
 
 export interface FigureImageSlot {
@@ -124,11 +125,13 @@ export class FigureResources {
 
 	async mount(record: FigureRecord, id: string, order: number, input: FigureMount, valid: () => boolean, signal?: AbortSignal): Promise<boolean> {
 		const { svg, size, asset } = input;
-		const key = `${input.key}:${size.widthPx}x${size.heightPx}:${size.canvasWidthPx}x${size.canvasHeightPx}`;
+		const protocol = activeImageProtocol();
+		const sixel = protocol === "sixel" ? { cellHeightPx: size.cells.heightPx } : undefined;
+		const key = `${input.key}:${protocol ?? "none"}:${size.widthPx}x${size.heightPx}:${size.canvasWidthPx}x${size.canvasHeightPx}:${sixel?.cellHeightPx ?? 0}`;
 		let png = this.pngs.get(key);
 		const uncached = png === undefined;
 		if (uncached) png = await this.raster.rasterize(key, svg, size.widthPx, size.heightPx,
-			{ widthPx: size.canvasWidthPx, heightPx: size.canvasHeightPx }, signal);
+			{ widthPx: size.canvasWidthPx, heightPx: size.canvasHeightPx }, signal, sixel);
 		if (!valid()) return false;
 		if (!png) {
 			if (uncached) this.pngs.set(key, null, 128);
@@ -173,6 +176,7 @@ export class FigureResources {
 		this.raster.close();
 		this.pngs.clear();
 		clearSharedCropCache();
+		clearSixelRegistry();
 		this.imageBytes = 0;
 		this.hidden = false;
 	}

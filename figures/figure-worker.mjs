@@ -42,7 +42,7 @@ async function present(natural, input) {
 }
 
 let modulePromise;
-process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canvas }) => {
+process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canvas, sixel }) => {
 	try {
 		if (profile === "compose") {
 			const { layout, presentation } = input;
@@ -94,7 +94,12 @@ process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canva
 		if (!fitsFigureRaster(rendered.width, rendered.height, profile)) throw new Error("size");
 		const png = new Uint8Array(rendered.asPng());
 		if (profile === "figure" && png.byteLength > 4 * 1024 * 1024) throw new Error("size");
-		reply({ id, png, widthPx: rendered.width, heightPx: rendered.height }, [png.buffer]);
+		let sixelStrips;
+		if (sixel && Number.isFinite(sixel.cellHeightPx) && sixel.cellHeightPx >= 1) {
+			const { encodeSixelRows } = await import("../shared/sixel.mjs");
+			sixelStrips = encodeSixelRows(rendered.pixels, rendered.width, rendered.height, sixel.cellHeightPx).strips;
+		}
+		reply({ id, png, widthPx: rendered.width, heightPx: rendered.height, sixel: sixelStrips }, [png.buffer]);
 	} catch {
 		reply({ id, error: "raster" });
 	}

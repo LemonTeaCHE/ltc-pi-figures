@@ -12,6 +12,7 @@ export interface FigurePng {
 	readonly widthPx: number;
 	readonly heightPx: number;
 	readonly bytes: number;
+	readonly sixel?: readonly string[];
 }
 export interface DiagramInput {
 	kind: "mermaid";
@@ -45,7 +46,8 @@ interface PresentationInput {
 	textEm: number;
 	frame?: boolean;
 }
-type Task = { profile: Profile; svg: string; widthPx: number; heightPx: number; canvas?: RasterCanvas }
+interface SixelOptions { cellHeightPx: number }
+type Task = { profile: Profile; svg: string; widthPx: number; heightPx: number; canvas?: RasterCanvas; sixel?: SixelOptions }
 	| { profile: "present"; input: PresentationInput }
 	| { profile: "compose"; input: { layout: FigureLayout; presentation: Omit<PresentationInput, "natural"> } }
 	| { profile: "mermaid-text"; input: { source: string; width: number; theme: Record<string, string> } };
@@ -173,7 +175,7 @@ class RasterQueue {
 				execArgv: ["--max-old-space-size=192"], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
 			});
 		} catch { return undefined; }
-		child.on("message", (message: { id: number; result?: MermaidText; prepared?: PreparedSvg; png?: Uint8Array; widthPx?: number; heightPx?: number; phase?: "presentation"; error?: string }) => {
+		child.on("message", (message: { id: number; result?: MermaidText; prepared?: PreparedSvg; png?: Uint8Array; widthPx?: number; heightPx?: number; sixel?: string[]; phase?: "presentation"; error?: string }) => {
 			if (!message || typeof message !== "object") return;
 			const job = this.current;
 			if (this.child !== child || message.id !== job?.id) return;
@@ -194,6 +196,7 @@ class RasterQueue {
 				else if (message.png && message.widthPx && message.heightPx) result = {
 					data: Buffer.from(message.png).toString("base64"), widthPx: message.widthPx,
 					heightPx: message.heightPx, bytes: message.png.byteLength,
+					...(message.sixel ? { sixel: message.sixel } : {}),
 				};
 			}
 			this.settle(job, result);
@@ -243,9 +246,9 @@ const queue = new RasterQueue();
 export class FigureRasterizer {
 	private readonly owner = Symbol();
 	constructor(private readonly profile: Profile = "figure") {}
-	rasterize(key: string, svg: string, widthPx: number, heightPx: number, canvas?: RasterCanvas, signal?: AbortSignal): Promise<FigurePng | null> {
-		return queue.request(this.owner, `${key}:${widthPx}x${heightPx}:${canvas?.widthPx ?? widthPx}x${canvas?.heightPx ?? heightPx}`,
-			{ profile: this.profile, svg, widthPx, heightPx, canvas }, signal) as Promise<FigurePng | null>;
+	rasterize(key: string, svg: string, widthPx: number, heightPx: number, canvas?: RasterCanvas, signal?: AbortSignal, sixel?: SixelOptions): Promise<FigurePng | null> {
+		return queue.request(this.owner, `${key}:${widthPx}x${heightPx}:${canvas?.widthPx ?? widthPx}x${canvas?.heightPx ?? heightPx}:${sixel?.cellHeightPx ?? 0}`,
+			{ profile: this.profile, svg, widthPx, heightPx, canvas, ...(sixel ? { sixel } : {}) }, signal) as Promise<FigurePng | null>;
 	}
 	compose(key: string, layout: FigureLayout, presentation: Omit<PresentationInput, "natural">, signal?: AbortSignal): Promise<ComposedSvg | null> {
 		return queue.request(this.owner, key, { profile: "compose", input: { layout, presentation } }, signal) as Promise<ComposedSvg | null>;

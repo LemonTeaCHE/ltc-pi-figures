@@ -1,4 +1,5 @@
 import { stripTerminalSequences, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { SIXEL_MARKER_PREFIX } from "./sixel-protocol.ts";
 
 export type FigureKind = "image" | "figure";
 
@@ -62,7 +63,7 @@ export function clearSharedCropCache(): void {
 }
 
 export function isGraphicsProtocolLine(line: string): boolean {
-	return line.includes("\x1b_G") || line.includes("\x1b]1337;File=");
+	return line.includes("\x1b_G") || line.includes("\x1b]1337;File=") || line.includes(SIXEL_MARKER_PREFIX);
 }
 
 export function figureClickAvailable(): boolean {

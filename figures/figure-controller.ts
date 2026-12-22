@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { tr } from "../shared/labels.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { getCapabilities, getCellDimensions, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
+import { getCellDimensions, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 import type { Config } from "../config.ts";
 import type { SessionEpoch } from "../util/epoch.ts";
 import { assistantViews, registerAssistantTransform, type AssistantView as FigureAssistant } from "../host/assistant.ts";
@@ -18,6 +18,7 @@ import { sanitizeSvg } from "./svg-sanitizer.ts";
 import { figureSize } from "./figure-image.ts";
 import { FigureResources, type FigureImageSlot, type FigureRecord } from "./figure-resources.ts";
 import { clickImageCell, figureClickAvailable, figureGeneration } from "./figure-bridge.ts";
+import { activeImageProtocol, installSixelWriteInterceptor, type ImageProtocol } from "./sixel-protocol.ts";
 import { sanitizeStatus } from "../shared/text.ts";
 
 const OWNER = Symbol.for("ltc-figures.controller");
@@ -100,7 +101,10 @@ export function createFigureController(options: Options): FigureController {
 
 	const syncVisibility = (tui: TUI): void => {
 		const current = options.tui();
-		if (current?.terminal === tui.terminal && current.mode === tui.mode) images.setHidden(tui.hasOverlay());
+		if (current?.terminal === tui.terminal && current.mode === tui.mode) {
+			if (activeImageProtocol() === "sixel") installSixelWriteInterceptor(tui.terminal);
+			images.setHidden(tui.hasOverlay());
+		}
 	};
 
 	const release = (owner: FigureAssistant): void => {
@@ -135,7 +139,7 @@ export function createFigureController(options: Options): FigureController {
 		cellWidthPx: number;
 		cellHeightPx: number;
 		paddingX: number;
-		images: ReturnType<typeof getCapabilities>["images"];
+		images: ImageProtocol;
 		palette: FigurePalette | null;
 		geometry: string;
 	} | undefined;
@@ -187,7 +191,7 @@ export function createFigureController(options: Options): FigureController {
 					}
 				}
 				if (candidate.kind === "mermaid") {
-					if ((getCapabilities().images && !ready) || state.owner.isStreaming === true) return undefined;
+					if ((activeImageProtocol() && !ready) || state.owner.isStreaming === true) return undefined;
 					const res = renderMermaidWithWidth(candidate.source, width, options.theme());
 					return res.success && res.width <= width ? res.lines : undefined;
 				}
@@ -212,7 +216,7 @@ export function createFigureController(options: Options): FigureController {
 				const theme = options.theme();
 				record.width = Math.max(1, width - native.paddingX * 2);
 				const viewport = figureViewport({ columns: record.width, cells });
-				const images = getCapabilities().images;
+				const images = activeImageProtocol();
 				const palette = theme ? figurePalette(theme) : null;
 				if (
 					!geometryCache || geometryCache.widthPx !== viewport?.widthPx ||
@@ -305,7 +309,8 @@ export function createFigureController(options: Options): FigureController {
 					};
 					try {
 						if (streaming) continue;
-						if (!getCapabilities().images) { await fallback(); continue; }
+						if (!activeImageProtocol()) { await fallback(); continue; }
+						if (activeImageProtocol() === "sixel") installSixelWriteInterceptor(options.tui()?.terminal);
 						const cells = getCellDimensions(), viewport = figureViewport({ columns: record.width, cells });
 						if (!viewport) continue;
 						const em = figureEmPx(cells.heightPx);
@@ -447,6 +452,7 @@ export function createFigureController(options: Options): FigureController {
 			signature = next;
 			holder[OWNER] = controller;
 			active = true;
+			if (activeImageProtocol() === "sixel") installSixelWriteInterceptor(options.tui()?.terminal);
 			for (const view of assistantViews(options.tui())) controller.normalize(view, true);
 			for (const state of states.values()) for (const record of state.records) record.invalidate();
 			installFigureRenderHook((self: TUI, args, original) => {
