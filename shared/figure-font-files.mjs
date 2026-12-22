@@ -11,7 +11,7 @@ export function fontFiles() {
 			mono = ["/System/Library/Fonts/Menlo.ttc"];
 			wide = ["/System/Library/Fonts/Hiragino Sans GB.ttc"];
 		} else if (process.platform === "win32") {
-			const fonts = path.join(process.env.WINDIR || "C:\\Windows", "Fonts");
+			const fonts = path.join(process.env.WINDIR || process.env.SystemRoot || "C:\\Windows", "Fonts");
 			family = "Consolas";
 			mono = ["consola.ttf", "consolab.ttf", "consolai.ttf", "consolaz.ttf"].map(file => path.join(fonts, file));
 			wide = ["msyh.ttc", "msyhbd.ttc"].map(file => path.join(fonts, file));

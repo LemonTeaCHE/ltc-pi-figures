@@ -170,7 +170,7 @@ class RasterQueue {
 		let child: ChildProcess;
 		try {
 			child = fork(fileURLToPath(new URL("./figure-worker.mjs", import.meta.url)), [], {
-				execArgv: ["--max-old-space-size=192"], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"],
+				execArgv: ["--max-old-space-size=192"], serialization: "advanced", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
 			});
 		} catch { return undefined; }
 		child.on("message", (message: { id: number; result?: MermaidText; prepared?: PreparedSvg; png?: Uint8Array; widthPx?: number; heightPx?: number; phase?: "presentation"; error?: string }) => {

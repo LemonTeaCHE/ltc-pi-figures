@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 
 export function readBoundedText(path: string, maxBytes = 1024 * 1024): string {
-	const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+	const fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
 	try {
 		const info = fstatSync(fd);
 		if (!info.isFile()) throw new Error("Expected a regular metadata file");
