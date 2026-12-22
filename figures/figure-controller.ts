@@ -18,7 +18,7 @@ import { sanitizeSvg } from "./svg-sanitizer.ts";
 import { figureSize } from "./figure-image.ts";
 import { FigureResources, type FigureImageSlot, type FigureRecord } from "./figure-resources.ts";
 import { clickImageCell, figureClickAvailable, figureGeneration } from "./figure-bridge.ts";
-import { activeImageProtocol, installSixelWriteInterceptor, type ImageProtocol } from "./sixel-protocol.ts";
+import { activeImageProtocol, installSixelWriteInterceptor, querySixelCellSize, type ImageProtocol } from "./sixel-protocol.ts";
 import { sanitizeStatus } from "../shared/text.ts";
 
 const OWNER = Symbol.for("ltc-figures.controller");
@@ -458,7 +458,10 @@ export function createFigureController(options: Options): FigureController {
 			installFigureRenderHook((self: TUI, args, original) => {
 				try {
 					if (active) {
-						if (activeImageProtocol() === "sixel") installSixelWriteInterceptor(self.terminal);
+						if (activeImageProtocol() === "sixel") {
+							installSixelWriteInterceptor(self.terminal);
+							querySixelCellSize(self.terminal);
+						}
 						syncVisibility(self);
 					}
 				}

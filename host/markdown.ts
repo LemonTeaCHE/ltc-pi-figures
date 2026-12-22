@@ -1,5 +1,6 @@
 import { Markdown, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { isKind } from "./transcript.ts";
+import { extractSixelMarker } from "../figures/sixel-protocol.ts";
 import { Marked } from "marked";
 
 const MARK = Symbol.for("ltc-figures.markdown");
@@ -39,7 +40,7 @@ export interface MarkdownView extends Component {
 	options?: { transform?: (text: string, width: number) => string };
 	cachedTokens?: WeakRef<{ source: string; tokens: MarkdownToken[] }>;
 	renderToken(token: MarkdownToken, width: number, ...args: unknown[]): string[];
-	renderBlock?(block: { width: number }, token: MarkdownToken, ...args: unknown[]): void;
+	renderBlock?(block: { width: number; lines?: string[] }, token: MarkdownToken, ...args: unknown[]): void;
 	[MARK]?: { dispose(): void };
 }
 
@@ -102,6 +103,21 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 	let renderedLines: string[] | undefined, renderedWidth = -1;
 	let textOutput: string[] | undefined, imageOutput: string[] | undefined;
 	const imageBlocks = new Map<string, string[]>();
+	const rawSixelLines = new Map<string, string>();
+	const restoreSixelLines = (lines: string[]): string[] => {
+		if (!rawSixelLines.size) return lines;
+		let changed = false;
+		const restored = lines.map(line => {
+			const marker = extractSixelMarker(line);
+			const raw = marker ? rawSixelLines.get(marker) : undefined;
+			if (raw !== undefined && raw !== line) {
+				changed = true;
+				return raw;
+			}
+			return line;
+		});
+		return changed ? restored : lines;
+	};
 	const reservedRows = (line: string): number => {
 		const controls = /\x1b_G([^;]*);/.exec(line)?.[1];
 		if (controls === undefined) return -1;
@@ -142,6 +158,10 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 		if (root && token.type === "code" && typeof observer.renderCode === "function") {
 			const custom = observer.renderCode(token, width, ...args);
 			if (custom !== undefined) {
+				for (const line of custom) {
+					const marker = extractSixelMarker(line);
+					if (marker) rawSixelLines.set(marker, line);
+				}
 				customBlock = true;
 				depth--;
 				rendered = true;
@@ -155,8 +175,18 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 	};
 	const wrappedBlock: NonNullable<MarkdownView["renderBlock"]> = (block, token, ...args) => {
 		customBlock = false;
-		renderBlock!.call(native, block, token, ...args);
-		if (customBlock) block.width = -1;
+		rawSixelLines.clear();
+		try {
+			renderBlock!.call(native, block, token, ...args);
+			if (customBlock) {
+				if (rawSixelLines.size && Array.isArray(block.lines)) {
+					block.lines = restoreSixelLines(block.lines);
+				}
+				block.width = -1;
+			}
+		} finally {
+			rawSixelLines.clear();
+		}
 	};
 	const wrappedInvalidate = () => {
 		invalidate.call(native);
@@ -174,7 +204,14 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 		observer.beforeRender(width);
 		if (!transform) observer.source(native.text);
 		rendered = false; rootTokens = [];
-		const textLines = upstreamRender().call(native, width);
+		rawSixelLines.clear();
+		let textLines: string[];
+		try {
+			textLines = upstreamRender().call(native, width);
+			if (rawSixelLines.size) textLines = restoreSixelLines(textLines);
+		} finally {
+			rawSixelLines.clear();
+		}
 		if (textOutput !== textLines || rendered) {
 			const present = new Set(textLines.filter(line => imageBlocks.has(line)));
 			for (const line of imageBlocks.keys()) if (!present.has(line)) imageBlocks.delete(line);
@@ -213,6 +250,7 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 			}
 			renderedLines = undefined; renderedWidth = -1;
 			imageBlocks.clear();
+			rawSixelLines.clear();
 			parsedTokens = undefined;
 			occurrences = new WeakMap();
 			shield = undefined;

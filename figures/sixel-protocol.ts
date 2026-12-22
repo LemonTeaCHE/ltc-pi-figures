@@ -5,10 +5,14 @@ export type ImageProtocol = "kitty" | "iterm2" | "sixel" | null;
 // Zero-width APC placeholder recognized by pi-tui's ansiCodeLength() so layout/slicing/width
 // calculations never corrupt or truncate the Sixel DCS payload.
 export const SIXEL_MARKER_PREFIX = "\x1b_ltc-sixel=";
-const SIXEL_MARKER_REGEX = /\x1b_ltc-sixel=([A-Za-z0-9_:-]+);\x1b\\/g;
+// Match the APC placeholder plus any immediately following padding spaces (e.g. from scrollbar
+// compositing or column padding). Spaces after DECRC (\x1b8) would overwrite and erase Sixel cells,
+// so we convert them to CSI <n> C (cursor forward) to preserve alignment without clearing pixels.
+const SIXEL_MARKER_REGEX = /\x1b_ltc-sixel=([A-Za-z0-9_:-]+);\x1b\\( +)?/g;
 
 const REGISTRY_KEY = Symbol.for("ltc-figures.sixel-registry");
 const WRITE_HOOK_KEY = Symbol.for("ltc-figures.sixel-write-hook");
+const CELL_SIZE_QUERIED_KEY = Symbol.for("ltc-figures.sixel-cell-size-queried");
 
 interface SixelRegistryState {
 	seq: number;
@@ -47,6 +51,13 @@ export function sixelPlaceholder(token: string): string {
 	return `${SIXEL_MARKER_PREFIX}${token};\x1b\\`;
 }
 
+export function extractSixelMarker(line: string): string | undefined {
+	const start = line.indexOf(SIXEL_MARKER_PREFIX);
+	if (start === -1) return undefined;
+	const end = line.indexOf("\x1b\\", start + SIXEL_MARKER_PREFIX.length);
+	return end === -1 ? undefined : line.slice(start, end + 2);
+}
+
 export function unregisterSixelToken(token: string): void {
 	registry().entries.delete(token);
 }
@@ -58,7 +69,11 @@ export function clearSixelRegistry(): void {
 export function expandSixelMarkers(data: string): string {
 	if (!data.includes(SIXEL_MARKER_PREFIX)) return data;
 	const { entries } = registry();
-	return data.replace(SIXEL_MARKER_REGEX, (_match, token: string) => entries.get(token) ?? "");
+	return data.replace(SIXEL_MARKER_REGEX, (_match, token: string, trailingSpaces: string | undefined) => {
+		const sixel = entries.get(token);
+		if (sixel === undefined) return trailingSpaces ?? "";
+		return trailingSpaces ? `${sixel}\x1b[${trailingSpaces.length}C` : sixel;
+	});
 }
 
 interface HookedTerminal {
@@ -66,17 +81,42 @@ interface HookedTerminal {
 	[WRITE_HOOK_KEY]?: {
 		original: (data: string) => void;
 		wrapped: (data: string) => void;
+		expand: (data: string) => string;
 	};
+	[CELL_SIZE_QUERIED_KEY]?: boolean;
 }
 
 export function installSixelWriteInterceptor(terminal: { write(data: string): void } | undefined): void {
 	if (!terminal || typeof terminal.write !== "function") return;
 	const target = terminal as HookedTerminal;
-	if (target[WRITE_HOOK_KEY] && target.write === target[WRITE_HOOK_KEY]!.wrapped) return;
-	const original = target.write;
-	const wrapped = function (this: unknown, data: string): void {
-		original.call(this, typeof data === "string" ? expandSixelMarkers(data) : data);
+	const existing = target[WRITE_HOOK_KEY];
+	if (existing && target.write === existing.wrapped && typeof existing.expand === "function") {
+		existing.expand = expandSixelMarkers;
+		return;
+	}
+	const original = existing && target.write === existing.wrapped ? existing.original : target.write;
+	const record: NonNullable<HookedTerminal[typeof WRITE_HOOK_KEY]> = {
+		original,
+		wrapped: undefined as unknown as (data: string) => void,
+		expand: expandSixelMarkers,
 	};
-	target[WRITE_HOOK_KEY] = { original, wrapped };
-	target.write = wrapped;
+	record.wrapped = function (this: unknown, data: string): void {
+		original.call(this, typeof data === "string" ? record.expand(data) : data);
+	};
+	target[WRITE_HOOK_KEY] = record;
+	target.write = record.wrapped;
+}
+
+export function querySixelCellSize(terminal: { write(data: string): void } | undefined): void {
+	if (!terminal || typeof terminal.write !== "function") return;
+	if (!isSixelProtocol() || getCapabilities().images) return;
+	if (!process.stdin.isTTY || !process.stdout.isTTY) return;
+	const target = terminal as HookedTerminal;
+	if (target[CELL_SIZE_QUERIED_KEY]) return;
+	target[CELL_SIZE_QUERIED_KEY] = true;
+	try {
+		terminal.write("\x1b[16t");
+	} catch {
+		return;
+	}
 }
