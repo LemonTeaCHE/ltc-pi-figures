@@ -52,15 +52,6 @@ function hexHueDistance(a: string, b: string): number {
 	return Math.min(diff, 360 - diff);
 }
 
-/**
- * Derive neutral figure canvas (`bg`), subtle container (`panel`), and card (`surface`)
- * from Pi's neutral `toolPendingBg` token.
- *
- * In Pi's theme schema (`system`, `dark`, `light`, and custom themes), `toolPendingBg`
- * is the dedicated neutral elevated box background, whereas `customMessageBg` is violet/magenta
- * and `userMessageBg` is blue. Stepping `toolPendingBg` one notch back toward the theme's
- * appearance (`dark` / `light`) in OKLCH reconstructs the calm neutral canvas behind Pi panels.
- */
 function deriveNeutralSurfaces(toolPendingBg: Color, text: Color, isDark: boolean): { bgColor: Color; panelColor: Color; surfaceColor: Color } {
 	const base = colorToOklch(toolPendingBg);
 	const cappedC = Math.min(base.c, 0.055);

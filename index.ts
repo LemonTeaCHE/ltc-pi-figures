@@ -82,7 +82,7 @@ export default async function (pi: ExtensionAPI) {
 		if (config.mermaid.enabled) formats.push("`mermaid`");
 		if (!formats.length) return;
 		event.systemPromptOptions.promptGuidelines.push(
-			`This terminal renders fenced ${formats.join(" and ")} code blocks inline as diagrams. When explaining architecture, flows, data, or relationships, output a focused ${formats.join(" or ")} block directly.`,
+			`When explaining architecture, flows, data, or relationships, output a focused fenced ${formats.join(" or ")} diagram block directly.`,
 		);
 	});
 

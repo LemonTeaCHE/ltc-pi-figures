@@ -49,7 +49,6 @@ interface PresentationInput {
 }
 interface SixelOptions { cellHeightPx: number }
 type Task = { profile: Profile; svg: string; widthPx: number; heightPx: number; canvas?: RasterCanvas; sixel?: SixelOptions }
-	| { profile: "present"; input: PresentationInput }
 	| { profile: "compose"; input: { layout: FigureLayout; presentation: Omit<PresentationInput, "natural"> } }
 	| { profile: "mermaid-text"; input: { source: string; width: number; theme: Record<string, string> } };
 interface Waiter {
@@ -192,7 +191,6 @@ class RasterQueue {
 			let result: Result | null = null;
 			if (!message.error) {
 				if (job.task.profile === "mermaid-text") result = message.result ?? null;
-				else if (job.task.profile === "present") result = message.prepared ?? null;
 				else if (job.task.profile === "compose" && message.prepared) result = { prepared: message.prepared };
 				else if (message.png && message.widthPx && message.heightPx) result = {
 					data: Buffer.from(message.png).toString("base64"), widthPx: message.widthPx,
@@ -253,9 +251,6 @@ export class FigureRasterizer {
 	}
 	compose(key: string, layout: FigureLayout, presentation: Omit<PresentationInput, "natural">, signal?: AbortSignal): Promise<ComposedSvg | null> {
 		return queue.request(this.owner, key, { profile: "compose", input: { layout, presentation } }, signal) as Promise<ComposedSvg | null>;
-	}
-	present(key: string, natural: PresentationInput["natural"], palette: PresentationInput["palette"], em: number, textEm = em, presentation: { frame?: boolean } = {}, signal?: AbortSignal): Promise<PreparedSvg | null> {
-		return queue.request(this.owner, key, { profile: "present", input: { natural, palette, em, textEm, ...presentation } }, signal) as Promise<PreparedSvg | null>;
 	}
 	mermaidText(key: string, source: string, width: number, theme: Record<string, string>, signal?: AbortSignal): Promise<MermaidText | null> {
 		return queue.request(this.owner, key, { profile: "mermaid-text", input: { source, width, theme } }, signal) as Promise<MermaidText | null>;

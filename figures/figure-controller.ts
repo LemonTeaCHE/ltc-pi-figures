@@ -7,7 +7,6 @@ import type { SessionEpoch } from "../util/epoch.ts";
 import { assistantViews, registerAssistantTransform, type AssistantView as FigureAssistant } from "../host/assistant.ts";
 import { installFigureRenderHook } from "../host/transcript.ts";
 import { markdownViews, observeMarkdown, type MarkdownToken, type MarkdownView as MarkdownLike } from "../host/markdown.ts";
-import { captureViewport } from "../host/viewport.ts";
 import { clearMermaidCache, prepareMermaidText, renderMermaidWithWidth } from "./mermaid.ts";
 import { figureEmPx, figureViewport } from "../shared/figure-sizing.mjs";
 import { figureFrame } from "../shared/figure-rules.mjs";
@@ -17,7 +16,6 @@ import { figurePalette, type FigurePalette } from "./figure-theme.ts";
 import { sanitizeSvg } from "./svg-sanitizer.ts";
 import { figureSize } from "./figure-image.ts";
 import { FigureResources, type FigureImageSlot, type FigureRecord } from "./figure-resources.ts";
-import { clickImageCell, figureClickAvailable, figureGeneration } from "./figure-bridge.ts";
 import { activeImageProtocol, installSixelWriteInterceptor, querySixelCellSize, type ImageProtocol } from "./sixel-protocol.ts";
 import { sanitizeStatus } from "../shared/text.ts";
 
@@ -37,7 +35,6 @@ interface NativeRecord extends FigureRecord {
 	preparedGeometry?: string;
 	errors: Map<string, string>;
 	theme?: Theme;
-	generation: number;
 	dispose(preserveImages?: boolean): void;
 }
 
@@ -110,7 +107,6 @@ export function createFigureController(options: Options): FigureController {
 	const release = (owner: FigureAssistant): void => {
 		const state = states.get(owner);
 		if (!state) return;
-		captureViewport();
 		state.revision++;
 		state.abort?.abort();
 		queued.delete(state);
@@ -152,14 +148,12 @@ export function createFigureController(options: Options): FigureController {
 			if (!lines.length || slot.image.size.mode !== "overview") return lines;
 			const lang = options.config().language;
 			const overview = tr(lang, "概览", "Overview");
-			const scale = `${overview} ${Math.max(1, Math.round(slot.image.size.previewScale * 100))}%`;
-			const fullSize = tr(lang, "/ltc-tui figures 查看原尺寸", "/ltc-tui figures: full size");
-			const notice = figureClickAvailable() ? `└ ${scale} · ${fullSize}` : `└ ${scale}`;
+			const notice = `└ ${overview} ${Math.max(1, Math.round(slot.image.size.previewScale * 100))}%`;
 			const line = truncateToWidth(" ".repeat(native.paddingX) + notice, width);
 			return [...lines, options.theme()?.fg("dim", line) ?? line];
 		};
 		const record: NativeRecord = {
-			id: previous?.id ?? ++recordSequence, generation: figureGeneration(),
+			id: previous?.id ?? ++recordSequence,
 			native, width: previous?.width ?? 0, geometry: samePadding ? previous!.geometry : "",
 			preparedGeometry: samePadding ? previous?.preparedGeometry : undefined, theme: previous?.theme,
 			rootTokens: [], images: previous?.images ?? new Map(), errors: new Map(),
@@ -201,15 +195,6 @@ export function createFigureController(options: Options): FigureController {
 					return [...bridge.renderNativeToken(token, width, ...args), options.theme()!.fg("warning", truncateToWidth(prefix + sanitizeStatus(error), width))];
 				}
 				return undefined;
-			},
-			handleClick(lines, event) {
-				return clickImageCell(lines, event, imageId => {
-					if (imageId === undefined) return undefined;
-					for (const slot of record.images.values()) {
-						if (slot.image.imageId === imageId) return { assetId: slot.assetId, generation: record.generation, asset: () => slot.asset };
-					}
-					return undefined;
-				});
 			},
 			beforeRender(width) {
 				const cells = getCellDimensions();
@@ -285,7 +270,7 @@ export function createFigureController(options: Options): FigureController {
 		for (const record of state.records) {
 			if (!valid()) return;
 			record.errors.clear();
-			const retained = { figure: new Set<string>() };
+			const retained = new Set<string>();
 			if (sourceReady(record)) {
 				const environment = JSON.stringify([record.geometry, palette, record.native.paddingX]);
 				const streaming = state.owner.isStreaming === true;
@@ -303,7 +288,7 @@ export function createFigureController(options: Options): FigureController {
 					occurrences.set(occurrence, count + 1);
 					const id = `${occurrence}#${count}`;
 					const preparation = hash(JSON.stringify([environment, candidate.kind, candidate.source]));
-					if (images.reuse(record, id, preparation)) { retained.figure.add(id); continue; }
+					if (images.reuse(record, id, preparation)) { retained.add(id); continue; }
 					const fallback = async () => {
 						if (candidate.kind === "mermaid" && !streaming && valid()) await prepareMermaidText(candidate.source, record.width, options.theme(), signal);
 					};
@@ -342,17 +327,15 @@ export function createFigureController(options: Options): FigureController {
 						if (!size) throw new Error("Figure exceeds the readable raster budget; split the content into smaller figures.");
 						const mounted = await images.mount(record, id, state.order, {
 							preparation, key: hash(JSON.stringify(["figure", svg, size.rasterWidthPx, size.rasterHeightPx])),
-							svg, size, padding: record.native.paddingX, alt: description,
-							asset: { id: `${id}:${state.order}:${record.id}`, kind: "figure", title: sanitizeStatus(title), source: candidate.source,
-								sourceMime: { mermaid: "text/vnd.mermaid", svg: "image/svg+xml" }[candidate.kind], textEmPx: size.textEmPx },
+							svg, size, padding: record.native.paddingX, alt: description, source: candidate.source,
 						}, valid, signal);
-						if (mounted) retained.figure.add(id); else await fallback();
+						if (mounted) retained.add(id); else await fallback();
 					} catch (error) {
 						if (valid()) { record.errors.set(id, error instanceof Error ? error.message : String(error)); await fallback(); }
 					}
 				}
 			}
-			if (valid()) images.retain(record, "figure", retained.figure);
+			if (valid()) images.retain(record, retained);
 		}
 	};
 
@@ -373,7 +356,6 @@ export function createFigureController(options: Options): FigureController {
 		if (!valid()) return;
 		for (const record of state.records) record.preparedGeometry = record.geometry;
 		state.readyRevision = version;
-		captureViewport(true);
 		for (const record of state.records) record.invalidate();
 		options.requestRender();
 	};
@@ -416,9 +398,8 @@ export function createFigureController(options: Options): FigureController {
 			if (!Array.isArray(children)) return release(owner);
 			const natives = markdownViews(children);
 			const existing = states.get(owner);
-			if (existing && natives.length && existing.records.every(record => record.generation === figureGeneration())) {
+			if (existing && natives.length) {
 				if (natives.length !== existing.records.length || natives.some((native, index) => native !== existing.records[index]?.native)) {
-					captureViewport(true);
 					const previous = existing.records;
 					existing.records = natives.map((native, index) => {
 						const record = previous[index];
@@ -452,7 +433,10 @@ export function createFigureController(options: Options): FigureController {
 			signature = next;
 			holder[OWNER] = controller;
 			active = true;
-			if (activeImageProtocol() === "sixel") installSixelWriteInterceptor(options.tui()?.terminal);
+			if (activeImageProtocol() === "sixel") {
+				installSixelWriteInterceptor(options.tui()?.terminal);
+				querySixelCellSize(options.tui()?.terminal);
+			}
 			for (const view of assistantViews(options.tui())) controller.normalize(view, true);
 			for (const state of states.values()) for (const record of state.records) record.invalidate();
 			installFigureRenderHook((self: TUI, args, original) => {

@@ -1,20 +1,22 @@
 export const FIGURE_GUTTER_COLUMNS = 2;
 export const FIGURE_RASTER_LIMITS = Object.freeze({
 	figure: Object.freeze({ width: 8192, height: 4096, pixels: 6 * 1024 * 1024 }),
-	crop: Object.freeze({ width: 8192, height: 8192, pixels: 4096 * 4096 }),
 });
 
 export const FIGURE_BUDGET = Object.freeze({
 	svgBytes: 2 * 1024 * 1024,
-	imageBytes: 2 * 1024 * 1024,
-	imageMaxEdge: 8192,
-	imageMaxPixels: 8 * 1024 * 1024,
 });
 
 const positive = value => Number.isFinite(value) && value > 0;
 
 export function figureEmPx(cellHeightPx) {
-	return Math.max(1, Math.round(cellHeightPx * 0.8));
+	return Math.max(1, Math.round(cellHeightPx * 0.85));
+}
+
+export function figureRasterScale(size, protocol) {
+	if (!size || protocol === "sixel" || !protocol) return 1;
+	if (size.cells.heightPx >= 30) return 1;
+	return fitsFigureRaster(size.canvasWidthPx * 2, size.canvasHeightPx * 2) ? 2 : 1;
 }
 
 export function figureViewport({ columns, cells }) {
@@ -44,24 +46,6 @@ export function figureCellCanvas(input, profile = "figure") {
 	const heightPx = Math.max(1, Math.round(box.maxHeightCells * input.cells.heightPx));
 	const padded = widthPx >= input.widthPx && heightPx >= input.heightPx && fitsFigureRaster(widthPx, heightPx, profile);
 	return { ...box, widthPx: padded ? widthPx : input.widthPx, heightPx: padded ? heightPx : input.heightPx };
-}
-
-export function figureAspectCells({ widthPx, heightPx, cells, columns = Infinity, rows = Infinity }) {
-	const cellWidth = Math.max(1, cells.widthPx), cellHeight = Math.max(1, cells.heightPx);
-	const maxCols = Math.max(1, Math.floor(columns)), maxRows = Math.max(1, Math.floor(rows));
-	if (!positive(widthPx) || !positive(heightPx)) return undefined;
-	const target = Math.max(1e-6, widthPx / heightPx);
-	let best = { cols: 1, rows: 1, distortion: Infinity };
-	for (const idealCols of [Math.floor(widthPx / cellWidth), Math.ceil(widthPx / cellWidth)]) {
-		for (const idealRows of [Math.floor(heightPx / cellHeight), Math.ceil(heightPx / cellHeight)]) {
-			const candidateCols = Math.max(1, Math.min(maxCols, idealCols));
-			const candidateRows = Math.max(1, Math.min(maxRows, idealRows));
-			const box = (candidateCols * cellWidth) / (candidateRows * cellHeight);
-			const distortion = Math.max(box / target, target / box);
-			if (distortion < best.distortion) best = { cols: candidateCols, rows: candidateRows, distortion };
-		}
-	}
-	return { cols: best.cols, rows: best.rows };
 }
 
 export function figureBodySize({ viewport, natural }) {

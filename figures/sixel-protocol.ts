@@ -2,13 +2,8 @@ import { getCapabilities } from "@earendil-works/pi-tui";
 
 export type ImageProtocol = "kitty" | "iterm2" | "sixel" | null;
 
-// Zero-width APC placeholder recognized by pi-tui's ansiCodeLength() so layout/slicing/width
-// calculations never corrupt or truncate the Sixel DCS payload.
-export const SIXEL_MARKER_PREFIX = "\x1b_ltc-sixel=";
-// Match the APC placeholder plus any immediately following padding spaces (e.g. from scrollbar
-// compositing or column padding). Spaces after DECRC (\x1b8) would overwrite and erase Sixel cells,
-// so we convert them to CSI <n> C (cursor forward) to preserve alignment without clearing pixels.
-const SIXEL_MARKER_REGEX = /\x1b_ltc-sixel=([A-Za-z0-9_:-]+);\x1b\\( +)?/g;
+export const SIXEL_MARKER_PREFIX = "\x1b_ltc-figures-sixel=";
+const SIXEL_MARKER_REGEX = /\x1b_ltc-figures-sixel=([A-Za-z0-9_:-]+);\x1b\\( +)?/g;
 
 const REGISTRY_KEY = Symbol.for("ltc-figures.sixel-registry");
 const WRITE_HOOK_KEY = Symbol.for("ltc-figures.sixel-write-hook");
@@ -30,7 +25,6 @@ export function activeImageProtocol(): ImageProtocol {
 	if (override === "none" || override === "0") return null;
 	const native = getCapabilities().images;
 	if (native === "kitty" || native === "iterm2") return native;
-	// Windows Terminal 1.22+ supports Sixel natively even though pi-tui reports images: null.
 	if (process.env.WT_SESSION) return "sixel";
 	return null;
 }
@@ -42,7 +36,6 @@ export function isSixelProtocol(): boolean {
 export function registerSixelStrip(dcsSequence: string): string {
 	const state = registry();
 	const token = `s${++state.seq}`;
-	// Use DEC DECSC/DECRC (matching DEC Sixel) so TUI row accounting stays exact after drawing the strip.
 	state.entries.set(token, `\x1b7${dcsSequence}\x1b8`);
 	return token;
 }
@@ -90,9 +83,9 @@ export function installSixelWriteInterceptor(terminal: { write(data: string): vo
 	if (!terminal || typeof terminal.write !== "function") return;
 	const target = terminal as HookedTerminal;
 	const existing = target[WRITE_HOOK_KEY];
-	if (existing && target.write === existing.wrapped && typeof existing.expand === "function") {
+	if (existing && typeof existing.expand === "function") {
 		existing.expand = expandSixelMarkers;
-		return;
+		if (target.write === existing.wrapped) return;
 	}
 	const original = existing && target.write === existing.wrapped ? existing.original : target.write;
 	const record: NonNullable<HookedTerminal[typeof WRITE_HOOK_KEY]> = {

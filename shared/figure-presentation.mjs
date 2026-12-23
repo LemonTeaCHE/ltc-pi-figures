@@ -25,14 +25,14 @@ export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 	const { padding, stroke } = figureFrame(em);
 	const contentWidth = Math.ceil(natural.width * scale), contentHeight = Math.ceil(natural.height * scale);
 	const rawBadge = typeof natural.badge === "string" && natural.badge.trim() ? natural.badge.trim().slice(0, 28) : UNTITLED_FIGURE;
-	const tagSize = Math.max(9, Math.round(em * 0.64));
+	const tagSize = Math.max(11, Math.round(em * 0.72));
 	const inset = stroke / 2;
 	const wantsFrame = options.frame !== false;
 
-	let padX = padding, padY = padding;
+	let padX = Math.round(padding), padY = Math.round(padding);
 	if (fitsFigureRaster(contentWidth, contentHeight)) {
-		padX = Math.min(padding, Math.max(0, (FIGURE_RASTER_LIMITS.figure.width - contentWidth) / 2));
-		padY = Math.min(padding, Math.max(0, (FIGURE_RASTER_LIMITS.figure.height - contentHeight) / 2));
+		padX = Math.floor(Math.min(padX, Math.max(0, (FIGURE_RASTER_LIMITS.figure.width - contentWidth) / 2)));
+		padY = Math.floor(Math.min(padY, Math.max(0, (FIGURE_RASTER_LIMITS.figure.height - contentHeight) / 2)));
 		if (!fitsFigureRaster(Math.ceil(contentWidth + padX * 2), Math.ceil(contentHeight + padY * 2))) padX = padY = 0;
 	}
 
@@ -43,7 +43,7 @@ export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 	const tagPadX = Math.max(6, Math.round(tagSize * 0.65));
 	const tagTextW = estimateMonoWidth(rawBadge, tagSize);
 	const tagBoxW = tagPadX * 2 + dotSize + tagGap + tagTextW;
-	const tagBoxH = Math.max(16, Math.round(tagSize * 1.55));
+	const tagBoxH = Math.max(18, Math.round(tagSize * 1.6));
 	const showBadge = wantsFrame && padY >= Math.round(em * 0.5) && tagBoxW + Math.max(4, armBase) + 12 < width;
 
 	let padTop = showBadge ? Math.max(padY, Math.round(tagBoxH + em * 0.55)) : padY;
@@ -105,8 +105,8 @@ export function presentFigure(natural, palette, em, textEm = em, options = {}) {
 				"shape-rendering": "crispEdges",
 			}));
 			const label = element("text", {
-				x: inset + tagPadX + dotSize + tagGap,
-				y: Number((inset + tagBoxH / 2 + tagSize * 0.34).toFixed(2)),
+				x: Math.round(inset + tagPadX + dotSize + tagGap),
+				y: Math.round(inset + tagBoxH / 2 + tagSize * 0.34),
 				fill: palette.muted,
 				"font-family": FIGURE_FONT,
 				"font-size": tagSize,

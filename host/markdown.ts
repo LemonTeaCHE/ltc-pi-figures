@@ -1,4 +1,4 @@
-import { Markdown, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { Markdown, type Component } from "@earendil-works/pi-tui";
 import { isKind } from "./transcript.ts";
 import { extractSixelMarker } from "../figures/sixel-protocol.ts";
 import { Marked } from "marked";
@@ -55,7 +55,6 @@ interface Observer {
 	source(text: string): void;
 	codeLanguages?(): readonly string[];
 	renderCode?(token: MarkdownToken, width: number, ...args: unknown[]): string[] | undefined;
-	handleClick?(lines: readonly string[], event: TuiMouseEvent): boolean;
 	rootTokens?(tokens: MarkdownToken[]): void;
 	invalidate(): void;
 	dispose(): void;
@@ -80,7 +79,6 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 	};
 	const renderBlock = native.renderBlock;
 	let customBlock = false;
-	const handleMouse = native.handleMouse;
 	const transform = native.options?.transform;
 	let shield: { source: string; languages: string; value: ReturnType<typeof shieldFences> } | undefined;
 	let depth = 0, rendered = false;
@@ -100,7 +98,6 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 		}
 		return tokens;
 	};
-	let renderedLines: string[] | undefined, renderedWidth = -1;
 	let textOutput: string[] | undefined, imageOutput: string[] | undefined;
 	const imageBlocks = new Map<string, string[]>();
 	const rawSixelLines = new Map<string, string>();
@@ -190,15 +187,8 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 	};
 	const wrappedInvalidate = () => {
 		invalidate.call(native);
-		renderedLines = undefined; renderedWidth = -1;
 		textOutput = imageOutput = undefined;
 		observer.invalidate();
-	};
-	const wrappedMouse = (event: TuiMouseEvent) => {
-		const previous = handleMouse?.call(native, event);
-		if (previous && (previous.handled || previous.capture || previous.focus)) return previous;
-		if (renderedLines === undefined || renderedWidth !== event.width) return previous;
-		return observer.handleClick?.(renderedLines, event) ? { handled: true } : previous;
 	};
 	const wrappedRender = (width: number): string[] => {
 		observer.beforeRender(width);
@@ -221,9 +211,7 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 			imageOutput = textLines.flatMap(line => imageBlocks.get(line) ?? [line]);
 		}
 		textOutput = textLines;
-		const lines = imageBlocks.size ? imageOutput! : textLines;
-		renderedLines = lines; renderedWidth = width;
-		return lines;
+		return imageBlocks.size ? imageOutput! : textLines;
 	};
 	let disposed = false;
 	const bridge = {
@@ -244,11 +232,6 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 			if (native.renderBlock === wrappedBlock) native.renderBlock = renderBlock;
 			if (native.invalidate === wrappedInvalidate) native.invalidate = invalidate;
 			if (native.options?.transform === wrappedTransform) native.options.transform = transform;
-			if (native.handleMouse === wrappedMouse) {
-				if (handleMouse) native.handleMouse = handleMouse;
-				else delete native.handleMouse;
-			}
-			renderedLines = undefined; renderedWidth = -1;
 			imageBlocks.clear();
 			rawSixelLines.clear();
 			parsedTokens = undefined;
@@ -261,7 +244,6 @@ export function observeMarkdown(native: MarkdownView, observer: Observer) {
 	};
 	native.render = wrappedRender; native.renderToken = wrappedToken; native.invalidate = wrappedInvalidate;
 	if (renderBlock) native.renderBlock = wrappedBlock;
-	native.handleMouse = wrappedMouse;
 	if (transform && native.options) native.options.transform = wrappedTransform;
 	native[MARK] = bridge;
 	return bridge;

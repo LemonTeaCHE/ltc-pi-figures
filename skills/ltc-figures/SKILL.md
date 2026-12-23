@@ -1,25 +1,25 @@
 ---
 name: ltc-figures
-description: 在回答中用 svg 或 mermaid 代码块绘制架构图、数据图、流程图与关系图。用于解释多组件结构、流程交互、状态变化、数据对比与空间布局。
+description: Draw architecture, data, flow, and relationship diagrams using fenced svg or mermaid blocks when explaining multi-component structures, step-by-step interactions, state transitions, data comparisons, or spatial layouts.
 ---
 
-# 绘制图表
+# Drawing Diagrams
 
-多组件关系、多步交互、状态变化、数据趋势或空间布局优先用一张聚焦单一问题的图，配简短结论；简单事实直接文字回答，精确逐项查阅用 Markdown 表格。
+For multi-component structures, multi-step interactions, state transitions, data trends, or spatial layouts, prefer one focused diagram paired with a brief takeaway. Answer simple facts in plain text, and use Markdown tables for exact item-by-item lookup.
 
-## 选择格式
+## Format Selection
 
-- **架构图、数据图、对比图、时间线、仪表盘、空间布局与自定义图形**：输出顶层 `svg` 代码块。
-- **流程、时序、状态、类关系、ER 图与思维导图**：输出顶层 `mermaid` 代码块。
+- **Architecture diagrams, charts, comparisons, timelines, dashboards, spatial layouts, and custom graphics**: output a top-level fenced `svg` block.
+- **Flowcharts, sequence diagrams, state machines, class diagrams, ER diagrams, and mind maps**: output a top-level fenced `mermaid` block.
 
-## 编写 `svg`
+## Authoring `svg`
 
-- 声明 `viewBox="0 0 W H"`，预留边距防止文字裁切。
-- 使用常规语义色区分数据系列与状态，保持比例、尺度与结论一致；示意数据标明“示例”。
-- 标题、坐标轴、单位、图例与节点标签使用回答语言，保留必要的代码标识符与标准单位。
-- 仅使用内联 SVG 矢量与文字，不引用外部图片或远程资源。
+- Always declare `viewBox="0 0 W H"` with enough outer padding to prevent clipped labels.
+- Use standard semantic colors to distinguish data series and states, keep proportions and scales consistent with the conclusion, and mark illustrative data as an example.
+- Write titles, axes, units, legends, and node labels in the response language while preserving necessary code identifiers and standard units.
+- Use inline vector shapes and text only; do not reference external images, fonts, or remote resources.
 
-## 编写 `mermaid`
+## Authoring `mermaid`
 
-- 按关系选择 `flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram` 或 `mindmap`。
-- 使用简短节点 ID 与回答语言标签；内容复杂时拆分为多张图，窄终端优先纵向布局。
+- Choose `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`, or `mindmap` to match the relationship.
+- Use short node IDs and labels in the response language. Split complex diagrams into multiple smaller ones, and prefer top-down layouts to avoid overly wide diagrams.

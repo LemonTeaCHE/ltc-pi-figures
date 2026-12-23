@@ -1,9 +1,12 @@
 import { Image, deleteKittyImage, type CellDimensions, type Component } from "@earendil-works/pi-tui";
 import type { FigurePng } from "./figure-raster.ts";
-import { isGraphicsProtocolLine } from "./figure-bridge.ts";
-import { activeImageProtocol, registerSixelStrip, sixelPlaceholder, unregisterSixelToken, type ImageProtocol } from "./sixel-protocol.ts";
+import { activeImageProtocol, registerSixelStrip, SIXEL_MARKER_PREFIX, sixelPlaceholder, unregisterSixelToken, type ImageProtocol } from "./sixel-protocol.ts";
 import { sanitizeStatus } from "../shared/text.ts";
 import { figureBodySize, figureViewport } from "../shared/figure-sizing.mjs";
+
+function isGraphicsProtocolLine(line: string): boolean {
+	return line.includes("\x1b_G") || line.includes("\x1b]1337;File=") || line.includes(SIXEL_MARKER_PREFIX);
+}
 
 export interface FigureSize {
 	readonly contentWidth: number;

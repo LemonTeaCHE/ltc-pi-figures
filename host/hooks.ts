@@ -12,19 +12,6 @@ function hookRecord(value: unknown): HookRecord | undefined {
 	return typeof value === "object" && value !== null ? (value as HookRecord) : undefined;
 }
 
-const NEXT = Symbol.for("ltc.hook.next");
-
-function inHookChain(head: unknown, target: unknown): boolean {
-	let cursor: unknown = head;
-	const seen = new Set<unknown>();
-	while (typeof cursor === "function" && !seen.has(cursor)) {
-		if (cursor === target) return true;
-		seen.add(cursor);
-		cursor = (cursor as unknown as Record<PropertyKey, unknown>)[NEXT];
-	}
-	return false;
-}
-
 export function hookMethod<T extends object>(target: T, method: string, name: string, behavior: MethodBehavior): boolean {
 	const holder = target as unknown as Record<PropertyKey, unknown>;
 	const key = Symbol.for(`ltc-figures.hook.${name}`);
@@ -34,7 +21,7 @@ export function hookMethod<T extends object>(target: T, method: string, name: st
 			existing.method = method;
 			existing.wrapper = holder[method] as HookRecord["wrapper"];
 		}
-		if (existing.method !== method || !inHookChain(holder[method], existing.wrapper)) return false;
+		if (existing.method !== method) return false;
 		existing.behavior = behavior;
 		return true;
 	}
@@ -53,7 +40,6 @@ export function hookMethod<T extends object>(target: T, method: string, name: st
 	record.wrapper = function (this: unknown, ...args: any[]) {
 		return record.behavior(this, args, record.original!);
 	};
-	Object.defineProperty(record.wrapper, NEXT, { value: original, configurable: true });
 	try {
 		Object.defineProperty(holder, method, { ...descriptor, configurable: true, writable: true, value: record.wrapper });
 		Object.defineProperty(holder, key, { value: record, configurable: true });

@@ -63,10 +63,6 @@ process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canva
 			reply({ id, result: renderMermaidText(input) });
 			return;
 		}
-		if (profile === "present") {
-			reply({ id, prepared: await present(input.natural, input) });
-			return;
-		}
 		if (profile !== "figure") throw new Error("profile");
 		if (typeof svg !== "string" || Buffer.byteLength(svg) > FIGURE_BUDGET.svgBytes
 			|| !Number.isInteger(widthPx) || !Number.isInteger(heightPx)
@@ -85,6 +81,8 @@ process.on("message", async ({ id, svg, widthPx, heightPx, profile, input, canva
 		catch { reply({ id, error: "dependency" }); return; }
 		const renderer = new Resvg(document, {
 			fitTo: { mode: "width", value: outputWidth },
+			shapeRendering: 2,
+			textRendering: 2,
 			font: figureFontOptions(document),
 		});
 		if (!renderable(renderer, outputWidth, outputHeight, profile)) {

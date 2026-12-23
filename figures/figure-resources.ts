@@ -1,19 +1,15 @@
 import { LruCache } from "../shared/cache.ts";
+import { figureRasterScale } from "../shared/figure-sizing.mjs";
 import { FigureImage, type FigureSize } from "./figure-image.ts";
 import { FigureRasterizer, type FigurePng } from "./figure-raster.ts";
-import { clearSharedCropCache, registerSharedFigure, removeSharedFigure, type FigureAsset, type FigureKind } from "./figure-bridge.ts";
 import { activeImageProtocol, clearSixelRegistry } from "./sixel-protocol.ts";
-import { captureViewport } from "../host/viewport.ts";
 
 export interface FigureImageSlot {
 	key: string;
 	preparation: string;
-	assetId: string;
-	kind: FigureKind;
 	image: FigureImage;
 	bytes: number;
 	source?: string;
-	asset: FigureAsset;
 }
 
 export interface FigureRecord {
@@ -39,7 +35,7 @@ export interface FigureMount {
 	size: FigureSize;
 	padding: number;
 	alt: string;
-	asset: Omit<FigureAsset, "data" | "mimeType" | "width" | "height">;
+	source?: string;
 }
 
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -58,7 +54,6 @@ export class FigureResources {
 			let removed = false;
 			for (const message of options.messages()) for (const record of message.records) {
 				for (const [id, slot] of record.images) if (slot.key === key) {
-					captureViewport();
 					this.remove(record, id);
 					record.invalidate();
 					removed = true;
@@ -73,14 +68,11 @@ export class FigureResources {
 		if (!slot) return;
 		slot.image.dispose();
 		this.imageBytes -= slot.bytes;
-		removeSharedFigure(slot.assetId);
 		record.images.delete(id);
 	}
 
-	clear(record: FigureRecord, kind?: FigureKind): void {
-		for (const [id, slot] of record.images) {
-			if (!kind || slot.kind === kind) this.remove(record, id);
-		}
+	clear(record: FigureRecord): void {
+		for (const id of [...record.images.keys()]) this.remove(record, id);
 		record.invalidate();
 	}
 
@@ -91,11 +83,8 @@ export class FigureResources {
 		return true;
 	}
 
-	retain(record: FigureRecord, kind: FigureKind, ids: ReadonlySet<string>): void {
-		for (const [id, slot] of record.images) if (slot.kind === kind && !ids.has(id)) {
-			captureViewport(true);
-			this.remove(record, id);
-		}
+	retain(record: FigureRecord, ids: ReadonlySet<string>): void {
+		for (const id of [...record.images.keys()]) if (!ids.has(id)) this.remove(record, id);
 	}
 
 	setHidden(hidden: boolean): void {
@@ -114,7 +103,6 @@ export class FigureResources {
 		if (this.imageBytes + netBytes > MAX_IMAGE_BYTES) {
 			for (const older of this.options.messages()) {
 				if (older.order >= order || !older.records.some(entry => entry.images.size)) continue;
-				captureViewport();
 				for (const entry of older.records) this.clear(entry);
 				this.options.requestRender();
 				if (this.imageBytes + netBytes <= MAX_IMAGE_BYTES) break;
@@ -124,22 +112,26 @@ export class FigureResources {
 	}
 
 	async mount(record: FigureRecord, id: string, order: number, input: FigureMount, valid: () => boolean, signal?: AbortSignal): Promise<boolean> {
-		const { svg, size, asset } = input;
+		const { svg, size } = input;
 		const protocol = activeImageProtocol();
+		const rasterScale = figureRasterScale(size, protocol);
+		const rasterWidthPx = size.widthPx * rasterScale;
+		const rasterHeightPx = size.heightPx * rasterScale;
+		const canvasWidthPx = size.canvasWidthPx * rasterScale;
+		const canvasHeightPx = size.canvasHeightPx * rasterScale;
 		const sixel = protocol === "sixel" ? { cellHeightPx: size.cells.heightPx } : undefined;
-		const key = `${input.key}:${protocol ?? "none"}:${size.widthPx}x${size.heightPx}:${size.canvasWidthPx}x${size.canvasHeightPx}:${sixel?.cellHeightPx ?? 0}`;
+		const key = `${input.key}:${protocol ?? "none"}:${rasterWidthPx}x${rasterHeightPx}:${canvasWidthPx}x${canvasHeightPx}:${sixel?.cellHeightPx ?? 0}`;
 		let png = this.pngs.get(key);
 		const uncached = png === undefined;
-		if (uncached) png = await this.raster.rasterize(key, svg, size.widthPx, size.heightPx,
-			{ widthPx: size.canvasWidthPx, heightPx: size.canvasHeightPx }, signal, sixel);
+		if (uncached) png = await this.raster.rasterize(key, svg, rasterWidthPx, rasterHeightPx,
+			{ widthPx: canvasWidthPx, heightPx: canvasHeightPx }, signal, sixel);
 		if (!valid()) return false;
 		if (!png) {
 			if (uncached) this.pngs.set(key, null, 128);
 			return false;
 		}
 
-		const master = Buffer.from(svg).toString("base64");
-		const bytes = png.bytes * (size.textEmPx ? 8 : 4) + master.length * 2 + (asset.source?.length ?? 0) * 2;
+		const bytes = png.bytes * 4 + (input.source?.length ?? 0) * 2;
 		if (!this.makeRoom(bytes, record, id, order)) return false;
 		if (uncached) {
 			for (const message of this.options.messages()) for (const entry of message.records) {
@@ -159,15 +151,9 @@ export class FigureResources {
 			throw error;
 		}
 		image.setHidden(this.hidden);
-		const stored: FigureAsset = {
-			...asset, mimeType: "image/svg+xml", data: master, width: size.rasterWidthPx, height: size.rasterHeightPx,
-			textEmPx: size.textEmPx ?? asset.textEmPx,
-		};
-		captureViewport(true);
 		this.remove(record, id);
-		record.images.set(id, { key, preparation: input.preparation, assetId: asset.id, kind: asset.kind, image, bytes, source: asset.source, asset: stored });
+		record.images.set(id, { key, preparation: input.preparation, image, bytes, source: input.source });
 		this.imageBytes += bytes;
-		registerSharedFigure(stored);
 		return true;
 	}
 
@@ -175,7 +161,6 @@ export class FigureResources {
 		for (const message of this.options.messages()) for (const record of message.records) this.clear(record);
 		this.raster.close();
 		this.pngs.clear();
-		clearSharedCropCache();
 		clearSixelRegistry();
 		this.imageBytes = 0;
 		this.hidden = false;

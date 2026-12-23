@@ -1,6 +1,3 @@
-// Pure-JS RGBA -> Sixel encoder optimized for crisp terminal diagrams.
-// Emits per-row strips so fullscreen/alt-screen scrolling never clips or drops an image.
-
 const MAX_COLORS = 256;
 
 function packRgb(r, g, b) {
@@ -37,7 +34,6 @@ function makeBox(buckets) {
 	const rSpan = rMax - rMin;
 	const gSpan = gMax - gMin;
 	const bSpan = bMax - bMin;
-	// Weight green slightly higher for perceptual accuracy
 	const rScore = rSpan * 1.0;
 	const gScore = gSpan * 1.25;
 	const bScore = bSpan * 0.9;
@@ -47,12 +43,6 @@ function makeBox(buckets) {
 	return { buckets, totalCount, axis, priority };
 }
 
-/**
- * Build a palette of up to `maxColors` RGB entries from an RGBA buffer.
- * Preserves exact colors when unique opaque colors <= maxColors (common for diagrams).
- * Falls back to perceptual median-cut quantization on 6-bit buckets when > maxColors,
- * ensuring small-area accents and multi-shade heatmap levels are never starved by anti-aliasing.
- */
 function buildPalette(rgba, width, height, maxColors = MAX_COLORS) {
 	const total = width * height;
 	const exact = new Map();
@@ -84,7 +74,6 @@ function buildPalette(rgba, width, height, maxColors = MAX_COLORS) {
 		return { palette, exactLookup: lookup };
 	}
 
-	// Quantize into 6-bit per channel buckets (64x64x64) preserving exact centroids
 	const bucketMap = new Map();
 	for (let i = 0; i < total; i++) {
 		const o = i * 4;
@@ -148,7 +137,6 @@ function buildPalette(rgba, width, height, maxColors = MAX_COLORS) {
 		boxes.push(makeBox(right));
 	}
 
-	// Deduplicate palette entries that collapse to the same Sixel 0..100 RGB triple
 	const palette = [];
 	const seenSixel = new Set();
 	for (const box of boxes) {
@@ -214,7 +202,6 @@ function encodeStrip(indices, width, y0, y1, palette, paletteDefs) {
 		}
 	}
 
-	// DCS P1=0 (default aspect), P2=1 (leave unset pixels transparent), P3=0; 'q' enters sixel mode.
 	const out = [`\x1bP0;1;0q"1;1;${width};${stripHeight}`];
 	if (!usedColors.size) {
 		out.push("\x1b\\");
@@ -281,15 +268,6 @@ function encodeStrip(indices, width, y0, y1, palette, paletteDefs) {
 	return out.join("");
 }
 
-/**
- * Encode an RGBA buffer into per-row Sixel DCS sequences.
- * @param {Uint8Array} rgba - Raw RGBA pixels (width * height * 4)
- * @param {number} width - Image width in pixels
- * @param {number} height - Image height in pixels
- * @param {number} cellHeightPx - Terminal cell height in pixels
- * @param {{ maxColors?: number }} [options]
- * @returns {{ strips: string[], rows: number, widthPx: number, heightPx: number }}
- */
 export function encodeSixelRows(rgba, width, height, cellHeightPx, options = {}) {
 	if (!rgba || !(width >= 1) || !(height >= 1) || !(cellHeightPx >= 1)) {
 		return { strips: [], rows: 0, widthPx: 0, heightPx: 0 };

@@ -84,13 +84,11 @@ function preprocessSvgSource(raw) {
 		throw new Error("Invalid SVG document.");
 	}
 	let text = raw.trim();
-	// Strip XML declaration and simple DOCTYPE (reject internal subset)
 	text = text.replace(/^\uFEFF/, "");
 	text = text.replace(/<\?xml\b[\s\S]*?\?>/gi, "").trim();
 	if (/<!DOCTYPE\b[^>]*\[/i.test(text)) throw new Error("Invalid SVG document.");
 	text = text.replace(/<!DOCTYPE\b[^>]*>/gi, "").trim();
 
-	// Extract <svg ...>...</svg> if wrapped in harmless leading/trailing comments or text
 	const startIdx = text.search(/<svg(?:\s|>|\/)/i);
 	if (startIdx < 0) throw new Error("Expected an SVG root element.");
 	const endMatch = text.match(/<\/svg\s*>/gi);
@@ -102,7 +100,6 @@ function preprocessSvgSource(raw) {
 		text = text.slice(startIdx);
 	}
 
-	// Replace common HTML named entities and escape bare '&' outside CDATA
 	text = text.replace(/(<!\[CDATA\[[\s\S]*?\]\]>)|&([a-zA-Z]+);|&(?!(?:amp|lt|gt|quot|apos);|#\d+;|#x[\da-fA-F]+;)/g, (match, cdata, entity) => {
 		if (cdata) return cdata;
 		if (entity) {
@@ -113,7 +110,6 @@ function preprocessSvgSource(raw) {
 		return "&amp;";
 	});
 
-	// Auto-inject missing xmlns or xmlns:xlink on opening <svg> tag
 	text = text.replace(/^<svg\b([^>]*)>/i, (full, attrs) => {
 		let next = attrs;
 		if (!/\bxmlns\s*=/i.test(next)) next += ` xmlns="${NS}"`;
@@ -207,7 +203,7 @@ function collectCssRules(nodeList, rules, themeIsDark) {
 					entries,
 				});
 			} catch {
-				// Skip unsupported CSS selectors gracefully
+				return;
 			}
 		});
 	});
@@ -220,7 +216,7 @@ function rulesFor(root, themeIsDark) {
 			const ast = css.parse(element.textContent ?? "", { parseCustomProperty: true });
 			if (ast.children) collectCssRules(ast.children, rules, themeIsDark);
 		} catch {
-			// Skip malformed style blocks rather than failing the diagram
+			continue;
 		}
 	}
 	return rules;
@@ -244,7 +240,7 @@ function cascade(element, rules) {
 		try {
 			if (rule.matches(element)) for (const entry of rule.entries) put(entry, rule.weight);
 		} catch {
-			// Skip selector evaluation error
+			continue;
 		}
 	}
 	if (element.hasAttribute("style")) {
@@ -309,7 +305,6 @@ function transform(value, fontSize = 16) {
 
 function normalizeCssColorString(value) {
 	const text = value.trim();
-	// CSS Color 4 space-separated hsl(h s l / a) or hsla(...)
 	const hslSpace = /^hsla?\(\s*([+\-]?(?:\d*\.)?\d+)(?:deg)?\s+([+\-]?(?:\d*\.)?\d+%)\s+([+\-]?(?:\d*\.)?\d+%)(?:\s*\/\s*([+\-]?(?:\d*\.)?\d+%?))?\s*\)$/i.exec(text);
 	if (hslSpace) {
 		const alpha = hslSpace[4]
@@ -317,7 +312,6 @@ function normalizeCssColorString(value) {
 			: 1;
 		return `hsla(${hslSpace[1]}, ${hslSpace[2]}, ${hslSpace[3]}, ${Math.max(0, Math.min(1, alpha))})`;
 	}
-	// CSS Color 4 space-separated rgb(r g b / a) with percentage alpha
 	const rgbSpace = /^rgba?\(\s*([+\-]?(?:\d*\.)?\d+%?)\s+([+\-]?(?:\d*\.)?\d+%?)\s+([+\-]?(?:\d*\.)?\d+%?)\s*\/\s*([+\-]?(?:\d*\.)?\d+%?)\s*\)$/i.exec(text);
 	if (rgbSpace) {
 		const alpha = rgbSpace[4].endsWith("%") ? Number.parseFloat(rgbSpace[4]) / 100 : Number(rgbSpace[4]);
@@ -768,7 +762,6 @@ function polishPeleDiagram(doc, root, palette, em) {
 	for (const element of Array.from(root.getElementsByTagName("*"))) {
 		const tag = element.localName;
 
-		// Orthogonalize all curved Mermaid connector paths (class, ER, state, mindmap, flowchart, sequence self-calls)
 		if (tag === "path" && !isClass(element, "pele-marker")) {
 			const isEdgePath = isClass(element, "pele-edge")
 				|| (element.parentNode?.nodeType === 1 && (isClass(element.parentNode, "pele-edge") || isClass(element.parentNode, "pele-edges")));
@@ -1189,7 +1182,6 @@ export function terminalSvg(source, palette, options = {}) {
 	};
 	visit(root, undefined, 0);
 
-	// Resolve root dimensions early so we can detect canvas background rects
 	const viewBoxAttr = root.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
 	let box = viewBoxAttr?.length === 4 && viewBoxAttr.every(Number.isFinite) && viewBoxAttr[2] > 0 && viewBoxAttr[3] > 0 ? viewBoxAttr : undefined;
 	const widthValue = root.getAttribute("width") ?? "";
@@ -1218,7 +1210,6 @@ export function terminalSvg(source, palette, options = {}) {
 	const hasClass = (element, name) => (element.getAttribute("class") ?? "").split(/\s+/).includes(name);
 	const isMarker = element => ancestor(element, at => at.localName === "marker" || hasClass(at, "pele-marker"));
 
-	// Detect full-canvas background rects
 	const canvasRects = new Set();
 	let canvasBgColor;
 	for (const record of records) {
@@ -1244,7 +1235,6 @@ export function terminalSvg(source, palette, options = {}) {
 		}
 	}
 
-	// Infer source SVG polarity (dark vs light)
 	let sourceIsDark = false;
 	if (canvasBgColor) {
 		sourceIsDark = canvasBgColor.lightness() < 45;
@@ -1261,11 +1251,9 @@ export function terminalSvg(source, palette, options = {}) {
 		}
 	}
 
-	// Determine effective body em size for smart typography and stroke normalization
 	const inferredEm = inferBodyTextEm(records);
 	const effectiveEm = options.textEmPx ?? inferredEm ?? records[0].size ?? 16;
 
-	// Heading detection
 	const shapeTop = records
 		.filter(record => ["rect", "circle", "ellipse", "polygon"].includes(record.tag) && !canvasRects.has(record.element) && record.element.parentNode === root)
 		.map(record => Number.parseFloat(record.computed.get("y") ?? record.element.getAttribute("y") ?? "NaN"))
@@ -1286,7 +1274,6 @@ export function terminalSvg(source, palette, options = {}) {
 			&& (Number.isFinite(y) && y <= vbY + vbH * 0.18);
 	});
 
-	// Detect small solid arrowhead/pointer polygons so they inherit edge color instead of surface fill
 	const pointerShapes = new Set();
 	const pointerBoxes = [];
 	for (const record of records) {
@@ -1370,7 +1357,6 @@ export function terminalSvg(source, palette, options = {}) {
 	);
 	const paletteColors = new Set(Object.values(palette).map(value => concreteColor(value)?.hex().toLowerCase()).filter(Boolean));
 
-	// Build theme chromatic anchors and saturation/lightness envelope
 	const themeAnchors = [];
 	const seenAnchorHex = new Set();
 	for (const candidate of [
@@ -1387,7 +1373,6 @@ export function terminalSvg(source, palette, options = {}) {
 	const themeMedianSat = median(themeAnchors.map(a => a.sat), 70);
 	const themeMedianLight = median(themeAnchors.map(a => a.light), themeIsDark ? 64 : 44);
 
-	// Pre-scan all chromatic colors in the SVG so distinct hues never collapse and multi-shade ramps stay intact
 	const sourceChromaticHues = [];
 	const fillShadeSamples = [];
 	for (const record of records) {
@@ -1445,7 +1430,6 @@ export function terminalSvg(source, palette, options = {}) {
 			}
 		}
 
-		// Check if another distinct source hue in this SVG also competes for the same theme anchor
 		const hasCompetitor = nearest
 			? sourceChromaticHues.some(otherH =>
 				circularHueDistance(otherH, h) >= 13 && circularHueDistance(otherH, nearest.hue) <= 26)
@@ -1513,7 +1497,6 @@ export function terminalSvg(source, palette, options = {}) {
 			if (contextual && !preserveMask) return "currentColor";
 			value = contextColor;
 		}
-		// Paint server url(#id) with optional fallback color
 		const urlMatch = /^url\(\s*['"]?(#[\p{L}\p{N}_.:-]+)['"]?\s*\)(?:\s+(.+))?$/u.exec(value);
 		if (urlMatch) return `url(${urlMatch[1]})`;
 
@@ -1560,7 +1543,6 @@ export function terminalSvg(source, palette, options = {}) {
 				else if (role === "border" && dist >= 68) target = palette.borderStrong ?? palette.border;
 				else target = roles[role];
 			} else {
-				// Neutral shape fill: preserve grayscale hierarchy (heatmaps, badges, monochrome bars, icons)
 				if (matches([palette.bg, palette.surface, palette.panel, palette.accentSurface])) target = original;
 				else if (dist <= 2) target = palette.bg;
 				else if (dist <= 6.5) target = palette.panel;
@@ -1573,7 +1555,6 @@ export function terminalSvg(source, palette, options = {}) {
 		} else if (paletteColors.has(key)) {
 			target = original;
 		} else {
-			// Chromatic color: harmonize with theme envelope while preserving hue separation and shade steps
 			const anchorColor = anchorForColor(original);
 			if (isShapeFill) {
 				target = modulateFillColor(original, anchorColor, isGradientStop);
@@ -1603,7 +1584,6 @@ export function terminalSvg(source, palette, options = {}) {
 		return false;
 	};
 
-	// Track remapped filled shape boxes (with composited opacity) for text-on-fill contrast guard
 	const filledBoxes = [];
 	const backdropAt = (x, y) => {
 		for (let i = filledBoxes.length - 1; i >= 0; i--) {
@@ -1673,7 +1653,6 @@ export function terminalSvg(source, palette, options = {}) {
 			if (name === "stroke-width" && !mask && shouldClampStroke) {
 				const stroke = pixels(value, size);
 				if (stroke !== undefined && stroke > 0) {
-					// Preserve intentionally thick data strokes (donut rings, gauges, progress arcs)
 					if (stroke <= effectiveEm * 0.35) {
 						output = String(Math.max(effectiveEm * STROKE_BAND.min, Math.min(effectiveEm * STROKE_BAND.max, stroke)));
 					} else {
@@ -1686,7 +1665,6 @@ export function terminalSvg(source, palette, options = {}) {
 			element.setAttribute(name, output);
 		}
 
-		// Ensure crisp terminal right-angle stroke joins and sharp rect corners
 		if (computed.get("stroke") && !/^(none|transparent)$/i.test(computed.get("stroke"))) {
 			element.setAttribute("stroke-linejoin", FIGURE_CORNERS.join);
 			element.setAttribute("stroke-linecap", FIGURE_CORNERS.cap);
@@ -1722,7 +1700,6 @@ export function terminalSvg(source, palette, options = {}) {
 			}
 		}
 
-		// Record filled shape bounding box (compositing fill-opacity and inherited opacity) for text contrast guard
 		if (!isCanvas && !mask && !isInside(element, "defs") && remappedFill && !/^(none|transparent|url\()/i.test(remappedFill)) {
 			const fillColor = concreteColor(remappedFill);
 			const fillOpacity = parseOpacity(computed.get("fill-opacity"), 1);
@@ -1774,7 +1751,6 @@ export function terminalSvg(source, palette, options = {}) {
 			}
 		}
 
-		// Contrast guard for text and tspan sitting over a filled shape or directly on the canvas
 		if ((tag === "text" || tag === "tspan") && !mask && element.textContent?.trim()) {
 			if (tag === "text" && record === heading && !own.has("font-weight")) {
 				element.setAttribute("font-weight", "bold");
@@ -1818,9 +1794,28 @@ export function terminalSvg(source, palette, options = {}) {
 		}
 	}
 
-	// Architectural terminal polish for Mermaid diagrams rendered by pele
 	if (hasClass(root, "pele")) {
 		polishPeleDiagram(doc, root, palette, effectiveEm);
+	}
+
+	const stemFactor = themeIsDark ? 0.016 : 0.008;
+	const stemMin = themeIsDark ? 0.14 : 0.08;
+	const stemMax = themeIsDark ? 0.28 : 0.16;
+	for (const record of records) {
+		if (record.tag !== "text" && record.tag !== "tspan") continue;
+		const { element, size } = record;
+		if (size < 10 || !element.textContent?.trim() || isInside(element, "mask")) continue;
+		const weight = (element.getAttribute("font-weight") ?? "").trim().toLowerCase();
+		if (/^(?:bold|[6-9]00)$/.test(weight)) continue;
+		const existingStroke = (element.getAttribute("stroke") ?? "").trim().toLowerCase();
+		if (existingStroke && existingStroke !== "none" && existingStroke !== "transparent") continue;
+		const fill = (element.getAttribute("fill") ?? "").trim();
+		if (!fill || /^(?:none|transparent|url\()/i.test(fill)) continue;
+		const stemWidth = Number(clamp(size * stemFactor, stemMin, stemMax).toFixed(2));
+		element.setAttribute("stroke", fill);
+		element.setAttribute("stroke-width", String(stemWidth));
+		element.setAttribute("stroke-linejoin", "round");
+		element.setAttribute("paint-order", "stroke fill");
 	}
 
 	for (const decoration of decorations) decoration.parentNode?.removeChild(decoration);
