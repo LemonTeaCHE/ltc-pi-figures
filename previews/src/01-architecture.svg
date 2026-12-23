@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 470" font-family="sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#64748B"/>
+    </marker>
+    <marker id="arrD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#F59E0B"/>
+    </marker>
+  </defs>
+
+  <text x="430" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0F172A">三层请求链路架构（示例）</text>
+
+  <!-- 分层底板 -->
+  <rect x="20" y="70" width="820" height="74" rx="10" fill="#F1F5F9"/>
+  <rect x="20" y="200" width="820" height="74" rx="10" fill="#EFF6FF"/>
+  <rect x="20" y="330" width="820" height="74" rx="10" fill="#F0FDF4"/>
+  <text x="70" y="112" text-anchor="middle" font-size="14" font-weight="700" fill="#334155">接入层</text>
+  <text x="70" y="242" text-anchor="middle" font-size="14" font-weight="700" fill="#1E40AF">服务层</text>
+  <text x="70" y="372" text-anchor="middle" font-size="14" font-weight="700" fill="#166534">数据层</text>
+
+  <!-- 第 1 行 -->
+  <rect x="130" y="78" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+  <text x="230" y="103" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">客户端</text>
+  <text x="230" y="122" text-anchor="middle" font-size="11" fill="#64748B">浏览器 / 小程序</text>
+  <rect x="383" y="78" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+  <text x="483" y="103" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">API 网关</text>
+  <text x="483" y="122" text-anchor="middle" font-size="11" fill="#64748B">限流 · 路由</text>
+  <rect x="636" y="78" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5"/>
+  <text x="736" y="103" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">鉴权中心</text>
+  <text x="736" y="122" text-anchor="middle" font-size="11" fill="#64748B">Token 校验</text>
+
+  <!-- 第 2 行 -->
+  <rect x="130" y="208" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.5"/>
+  <text x="230" y="233" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">订单服务</text>
+  <text x="230" y="252" text-anchor="middle" font-size="11" fill="#64748B">下单 · 取消</text>
+  <rect x="383" y="208" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.5"/>
+  <text x="483" y="233" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">库存服务</text>
+  <text x="483" y="252" text-anchor="middle" font-size="11" fill="#64748B">冻结 · 扣减</text>
+  <rect x="636" y="208" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.5"/>
+  <text x="736" y="233" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">消息队列</text>
+  <text x="736" y="252" text-anchor="middle" font-size="11" fill="#64748B">异步解耦</text>
+
+  <!-- 第 3 行 -->
+  <rect x="130" y="338" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#34D399" stroke-width="1.5"/>
+  <text x="230" y="363" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">PostgreSQL</text>
+  <text x="230" y="382" text-anchor="middle" font-size="11" fill="#64748B">订单主库</text>
+  <rect x="383" y="338" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#34D399" stroke-width="1.5"/>
+  <text x="483" y="363" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Redis</text>
+  <text x="483" y="382" text-anchor="middle" font-size="11" fill="#64748B">热点缓存</text>
+  <rect x="636" y="338" width="200" height="58" rx="10" fill="#FFFFFF" stroke="#34D399" stroke-width="1.5"/>
+  <text x="736" y="363" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">对象存储</text>
+  <text x="736" y="382" text-anchor="middle" font-size="11" fill="#64748B">图片 / 附件</text>
+
+  <!-- 主链路箭头 -->
+  <line x1="230" y1="140" x2="230" y2="202" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="238" y="176" font-size="10" fill="#94A3B8">HTTPS</text>
+  <line x1="483" y1="140" x2="483" y2="202" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="491" y="176" font-size="10" fill="#94A3B8">鉴权后转发</text>
+  <line x1="230" y1="270" x2="230" y2="332" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="238" y="306" font-size="10" fill="#94A3B8">SQL</text>
+  <line x1="483" y1="270" x2="483" y2="332" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="491" y="306" font-size="10" fill="#94A3B8">缓存读写</text>
+  <line x1="736" y1="270" x2="736" y2="332" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="744" y="306" font-size="10" fill="#94A3B8">投递</text>
+
+  <!-- 校验支路（虚线反向） -->
+  <line x1="636" y1="107" x2="590" y2="107" stroke="#F59E0B" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrD)"/>
+  <text x="609" y="101" text-anchor="middle" font-size="10" fill="#B45309">Token</text>
+
+  <!-- 图例 -->
+  <line x1="130" y1="446" x2="170" y2="446" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="180" y="450" font-size="11" fill="#475569">主链路调用</text>
+  <line x1="300" y1="446" x2="340" y2="446" stroke="#F59E0B" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrD)"/>
+  <text x="350" y="450" font-size="11" fill="#475569">校验 / 异步</text>
+</svg>

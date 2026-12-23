@@ -1,0 +1,31 @@
+flowchart TD
+  subgraph P1["接入"]
+    A["用户提交订单"]
+  end
+  subgraph P2["订单编排"]
+    B{"库存是否充足?"}
+    C["冻结库存"]
+    E["创建支付单"]
+    F{"支付结果"}
+    G["确认订单"]
+    H["释放库存"]
+  end
+  subgraph P3["结果反馈"]
+    D["返回缺货提示"]
+    I["通知用户"]
+    Z(["结束"])
+  end
+  A --> B
+  B -->|是| C
+  B -->|否| D
+  C --> E --> F
+  F -->|成功| G
+  F -->|失败| H
+  G --> Z
+  D --> Z
+  H --> I
+  I --> Z
+  classDef ok fill:#DCFCE7,stroke:#16A34A,color:#14532D
+  classDef bad fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D
+  class G,Z ok
+  class D,H bad

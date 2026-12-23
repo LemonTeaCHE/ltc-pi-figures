@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 440" font-family="sans-serif">
+  <text x="430" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0F172A">能力雷达对比（示例评分 0–5）</text>
+
+  <g fill="none" stroke="#E2E8F0" stroke-width="1">
+    <polygon points="330,212 356.6,231.3 346.5,262.7 313.5,262.7 303.4,231.3"/>
+    <polygon points="330,184 383.3,222.7 362.9,285.3 297.1,285.3 276.7,222.7"/>
+    <polygon points="330,156 409.9,214 379.4,308 280.6,308 250.1,214"/>
+    <polygon points="330,128 436.5,205.4 395.8,330.6 264.2,330.6 223.5,205.4"/>
+    <polygon points="330,100 463.2,196.7 412.3,353.3 247.7,353.3 196.8,196.7"/>
+  </g>
+  <g stroke="#CBD5E1" stroke-width="1">
+    <line x1="330" y1="240" x2="330" y2="100"/>
+    <line x1="330" y1="240" x2="463.2" y2="196.7"/>
+    <line x1="330" y1="240" x2="412.3" y2="353.3"/>
+    <line x1="330" y1="240" x2="247.7" y2="353.3"/>
+    <line x1="330" y1="240" x2="196.8" y2="196.7"/>
+  </g>
+
+  <text x="322" y="216" text-anchor="end" font-size="10" fill="#94A3B8">1</text>
+  <text x="322" y="188" text-anchor="end" font-size="10" fill="#94A3B8">2</text>
+  <text x="322" y="160" text-anchor="end" font-size="10" fill="#94A3B8">3</text>
+  <text x="322" y="132" text-anchor="end" font-size="10" fill="#94A3B8">4</text>
+  <text x="322" y="104" text-anchor="end" font-size="10" fill="#94A3B8">5</text>
+
+  <text x="330" y="65" text-anchor="middle" font-size="13" fill="#334155">性能</text>
+  <text x="496" y="186" font-size="13" fill="#334155">安全</text>
+  <text x="433" y="382" font-size="13" fill="#334155">可维护</text>
+  <text x="227" y="382" text-anchor="end" font-size="13" fill="#334155">成本</text>
+  <text x="164" y="186" text-anchor="end" font-size="13" fill="#334155">灵活</text>
+
+  <polygon points="330,128 409.9,214 362.9,285.3 264.2,330.6 250.1,214"
+           fill="#3B82F6" fill-opacity="0.25" stroke="#2563EB" stroke-width="2"/>
+  <polygon points="330,156 463.2,196.7 395.8,330.6 297.1,285.3 196.8,196.7"
+           fill="#10B981" fill-opacity="0.2" stroke="#059669" stroke-width="2"/>
+
+  <g fill="#2563EB" stroke="#FFFFFF" stroke-width="1.2">
+    <circle cx="330" cy="128" r="3.5"/>
+    <circle cx="409.9" cy="214" r="3.5"/>
+    <circle cx="362.9" cy="285.3" r="3.5"/>
+    <circle cx="264.2" cy="330.6" r="3.5"/>
+    <circle cx="250.1" cy="214" r="3.5"/>
+  </g>
+  <g fill="#059669" stroke="#FFFFFF" stroke-width="1.2">
+    <circle cx="330" cy="156" r="3.5"/>
+    <circle cx="463.2" cy="196.7" r="3.5"/>
+    <circle cx="395.8" cy="330.6" r="3.5"/>
+    <circle cx="297.1" cy="285.3" r="3.5"/>
+    <circle cx="196.8" cy="196.7" r="3.5"/>
+  </g>
+
+  <rect x="540" y="180" width="20" height="14" rx="3" fill="#3B82F6" fill-opacity="0.25" stroke="#2563EB" stroke-width="2"/>
+  <text x="570" y="192" font-size="13" font-weight="700" fill="#0F172A">方案 A</text>
+  <text x="570" y="210" font-size="11" fill="#64748B">均衡路线</text>
+  <rect x="540" y="236" width="20" height="14" rx="3" fill="#10B981" fill-opacity="0.2" stroke="#059669" stroke-width="2"/>
+  <text x="570" y="248" font-size="13" font-weight="700" fill="#0F172A">方案 B</text>
+  <text x="570" y="266" font-size="11" fill="#64748B">安全优先</text>
+  <text x="540" y="322" font-size="11" fill="#64748B">示例评分，0–5 分</text>
+  <text x="540" y="340" font-size="11" fill="#94A3B8">每个同心环 = 1 分</text>
+</svg>

@@ -1,0 +1,49 @@
+classDiagram
+  class Order {
+    +String id
+    +String userId
+    +Decimal amount
+    +OrderStatus status
+    +pay() bool
+    +cancel() void
+  }
+  class OrderItem {
+    +String skuId
+    +int quantity
+    +Decimal price
+  }
+  class User {
+    +String id
+    +String email
+  }
+  class Payment {
+    +String id
+    +Decimal amount
+    +PaymentStatus status
+  }
+  class Inventory {
+    +String skuId
+    +int stock
+    +freeze(int n) bool
+  }
+  class OrderStatus {
+    <<enumeration>>
+    PENDING
+    PAID
+    SHIPPED
+    DONE
+    CANCELED
+  }
+  class PaymentStatus {
+    <<enumeration>>
+    INIT
+    SUCCESS
+    FAILED
+    REFUNDED
+  }
+  User "1" --> "*" Order : 下单
+  Order "1" *-- "1..*" OrderItem : 包含
+  Order "1" --> "0..1" Payment : 支付
+  OrderItem "*" --> "1" Inventory : 占用库存
+  Order ..> OrderStatus : 状态
+  Payment ..> PaymentStatus : 状态

@@ -1,0 +1,31 @@
+erDiagram
+  USER ||--o{ ORDER : "提交"
+  ORDER ||--|{ ORDER_ITEM : "包含"
+  ORDER ||--o| PAYMENT : "支付"
+  PRODUCT ||--o{ ORDER_ITEM : "被下单"
+  USER {
+    string id PK
+    string email UK
+    string name
+  }
+  ORDER {
+    string id PK
+    string user_id FK
+    decimal amount
+    timestamp created_at
+  }
+  ORDER_ITEM {
+    string order_id FK
+    string sku_id FK
+    int quantity
+  }
+  PAYMENT {
+    string id PK
+    string order_id FK
+    string status
+  }
+  PRODUCT {
+    string id PK
+    string sku
+    int stock
+  }

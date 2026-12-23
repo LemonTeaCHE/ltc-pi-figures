@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 420" font-family="sans-serif">
+  <defs>
+    <marker id="cmpArr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#94A3B8"/>
+    </marker>
+  </defs>
+  <text x="430" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0F172A">改造前后关键指标对比（示例）</text>
+
+  <rect x="40" y="64" width="360" height="316" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <rect x="460" y="64" width="360" height="316" rx="14" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="220" y="100" text-anchor="middle" font-size="15" font-weight="700" fill="#64748B">改造前 · 单体架构</text>
+  <text x="640" y="100" text-anchor="middle" font-size="15" font-weight="700" fill="#047857">改造后 · 微服务</text>
+
+  <text x="68" y="146" font-size="12" fill="#64748B">平均响应延迟</text>
+  <text x="68" y="188" font-size="28" font-weight="700" fill="#0F172A">420 ms</text>
+  <text x="68" y="224" font-size="12" fill="#64748B">部署频率</text>
+  <text x="68" y="266" font-size="28" font-weight="700" fill="#0F172A">每周 2 次</text>
+  <text x="68" y="302" font-size="12" fill="#64748B">服务可用性</text>
+  <text x="68" y="344" font-size="28" font-weight="700" fill="#0F172A">99.50%</text>
+
+  <text x="488" y="146" font-size="12" fill="#64748B">平均响应延迟</text>
+  <text x="488" y="188" font-size="28" font-weight="700" fill="#065F46">180 ms</text>
+  <text x="788" y="188" text-anchor="end" font-size="14" font-weight="700" fill="#059669">↓ 57%</text>
+  <text x="488" y="224" font-size="12" fill="#64748B">部署频率</text>
+  <text x="488" y="266" font-size="28" font-weight="700" fill="#065F46">每天 6 次</text>
+  <text x="788" y="266" text-anchor="end" font-size="14" font-weight="700" fill="#059669">×21</text>
+  <text x="488" y="302" font-size="12" fill="#64748B">服务可用性</text>
+  <text x="488" y="344" font-size="28" font-weight="700" fill="#065F46">99.95%</text>
+  <text x="788" y="344" text-anchor="end" font-size="14" font-weight="700" fill="#059669">+0.45pp</text>
+
+  <line x1="408" y1="222" x2="450" y2="222" stroke="#94A3B8" stroke-width="2" marker-end="url(#cmpArr)"/>
+</svg>

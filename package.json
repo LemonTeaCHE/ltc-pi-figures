@@ -1,9 +1,40 @@
 {
   "name": "ltc-figures",
   "version": "0.5.3",
-  "description": "ltc-figures for Pi: terminal-style SVG and Mermaid rendering with automatic Pi theme adaptation",
+  "description": "Terminal-style SVG and Mermaid figure renderer for Pi with automatic Pi theme adaptation",
   "type": "module",
   "license": "MIT",
+  "author": {
+    "name": "LemonTeaCHE",
+    "url": "https://github.com/LemonTeaCHE"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LemonTeaCHE/ltc-pi-figures.git"
+  },
+  "homepage": "https://github.com/LemonTeaCHE/ltc-pi-figures#readme",
+  "bugs": {
+    "url": "https://github.com/LemonTeaCHE/ltc-pi-figures/issues"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "files": [
+    "index.ts",
+    "commands.ts",
+    "config.ts",
+    "config-file.ts",
+    "figures/",
+    "host/",
+    "shared/",
+    "skills/",
+    "third-party/",
+    "util/"
+  ],
   "keywords": [
     "pi-package",
     "pi",
@@ -12,6 +43,8 @@
     "diagrams",
     "mermaid",
     "svg",
+    "sixel",
+    "tui",
     "ltc-figures"
   ],
   "pi": {
@@ -20,7 +53,8 @@
     ],
     "skills": [
       "./skills/ltc-figures"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/LemonTeaCHE/ltc-pi-figures/main/previews/dark/01-architecture.png"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
@@ -38,7 +72,6 @@
     "@resvg/resvg-js": "^2.6.2"
   },
   "peerDependencies": {
-    "@earendil-works/pi-ai": ">=1.4.0",
     "@earendil-works/pi-coding-agent": ">=1.4.0",
     "@earendil-works/pi-tui": ">=1.4.0"
   }

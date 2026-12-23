@@ -1,0 +1,23 @@
+stateDiagram-v2
+  state "草稿" as Draft
+  state "待支付" as Pending
+  state "支付中" as Paying
+  state "已支付" as Paid
+  state "已发货" as Shipped
+  state "已完成" as Done
+  state "已取消" as Canceled
+  state "退货中" as Refunding
+  state "已退款" as Refunded
+  [*] --> Draft
+  Draft --> Pending: 提交订单
+  Pending --> Paying: 发起支付
+  Paying --> Paid: 支付成功
+  Pending --> Canceled: 超时未付
+  Paid --> Shipped: 仓库出库
+  Shipped --> Done: 确认收货
+  Shipped --> Refunding: 申请退货
+  Refunding --> Refunded: 退款完成
+  Done --> [*]
+  Canceled --> [*]
+  Refunded --> [*]
+  note right of Pending: 24 小时内有效
